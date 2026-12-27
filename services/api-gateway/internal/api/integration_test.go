@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
+	"github.com/harry2611/clipforge/pkg/ratelimit"
 	"github.com/harry2611/clipforge/pkg/testpg"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/store"
@@ -37,6 +39,21 @@ func (f *fakeClips) CreateClip(_ context.Context, r *clipv1.CreateClipRequest, _
 
 func (f *fakeClips) GetClip(context.Context, *clipv1.GetClipRequest, ...grpc.CallOption) (*clipv1.GetClipResponse, error) {
 	return nil, f.err
+}
+
+type fakeFeed struct {
+	feedv1.FeedServiceClient
+	items   []*feedv1.FeedItem
+	viewers []string
+}
+
+func (f *fakeFeed) ListTrending(context.Context, *feedv1.ListTrendingRequest, ...grpc.CallOption) (*feedv1.ListTrendingResponse, error) {
+	return &feedv1.ListTrendingResponse{Items: f.items, NextPageToken: "next"}, nil
+}
+
+func (f *fakeFeed) RecordView(_ context.Context, r *feedv1.RecordViewRequest, _ ...grpc.CallOption) (*feedv1.RecordViewResponse, error) {
+	f.viewers = append(f.viewers, r.ViewerKey)
+	return &feedv1.RecordViewResponse{}, nil
 }
 
 type harness struct {
@@ -93,8 +110,9 @@ func TestGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clips := &fakeClips{}
-	h := harness{t, (&API{Auth: svc, Clips: clips, Ready: pool.Ping, Log: slog.New(slog.DiscardHandler)}).Routes(), clips}
+	clips, feed := &fakeClips{}, &fakeFeed{}
+	limiter := &fakeLimiter{res: ratelimit.Result{Allowed: true}}
+	h := harness{t, (&API{Auth: svc, Clips: clips, Feed: feed, Limiter: limiter, ViewerKey: []byte("k"), Ready: pool.Ping, Log: slog.New(slog.DiscardHandler)}).Routes(), clips}
 
 	const creds = `{"email":"ana@example.com","password":"long enough pw"}`
 	w := h.do("POST", "/v1/auth/signup", `{"email":"Ana@Example.com","display_name":"Ana","password":"long enough pw"}`)
@@ -161,6 +179,40 @@ func TestGateway(t *testing.T) {
 		if clips.created.IdempotencyKey != "k1" || clips.created.OwnerId == "" {
 			t.Fatalf("request: %v", clips.created)
 		}
+	})
+
+	t.Run("feed adds owner names", func(t *testing.T) {
+		feed.items = []*feedv1.FeedItem{{Clip: &clipv1.Clip{Id: "c1", OwnerId: clips.created.OwnerId}, Views: 7}}
+		w := h.do("GET", "/v1/feed/trending", "")
+		h.want(w, 200)
+		for _, want := range []string{`"owner_name":"Ana"`, `"views":7`, `"next_cursor":"next"`} {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Errorf("no %s in %s", want, w.Body)
+			}
+		}
+		h.want(h.do("GET", "/v1/feed/trending?limit=0", ""), 400)
+	})
+
+	t.Run("viewers are told apart but not identified", func(t *testing.T) {
+		h.want(h.do("POST", "/v1/clips/x/views", ""), 204)
+		h.want(h.do("POST", "/v1/clips/x/views", "", "User-Agent", "other"), 204)
+		h.want(h.do("POST", "/v1/clips/x/views", "", "Authorization", token), 204)
+		h.want(h.do("POST", "/v1/clips/x/views", "", "Authorization", token, "User-Agent", "other"), 204)
+		v := feed.viewers
+		if v[0] == v[1] || v[1] == v[2] || v[2] != v[3] || strings.Contains(v[0], "192.0.2.1") {
+			t.Fatalf("viewer keys %v", v)
+		}
+	})
+
+	t.Run("limits apply per user once signed in", func(t *testing.T) {
+		h.do("GET", "/v1/me", "", "Authorization", token)
+		if limiter.key != "user:"+clips.created.OwnerId {
+			t.Errorf("key %q", limiter.key)
+		}
+		limiter.res.Allowed = false
+		h.want(h.do("POST", "/v1/auth/login", creds), 429)
+		h.want(h.do("GET", "/healthz", ""), 200)
+		limiter.res.Allowed = true
 	})
 
 	t.Run("downstream errors", func(t *testing.T) {

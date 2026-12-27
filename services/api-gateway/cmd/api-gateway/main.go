@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,15 +13,18 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/config"
 	"github.com/harry2611/clipforge/pkg/grpcx"
 	"github.com/harry2611/clipforge/pkg/logging"
 	"github.com/harry2611/clipforge/pkg/pg"
+	"github.com/harry2611/clipforge/pkg/ratelimit"
 	"github.com/harry2611/clipforge/pkg/reqid"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/api"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
@@ -49,6 +53,9 @@ func run(log *slog.Logger) error {
 	addr := cfg.String("HTTP_ADDR", ":8080")
 	clipAddr := cfg.String("CLIP_SERVICE_ADDR", "localhost:9090")
 	uploadAddr := cfg.String("UPLOAD_SERVICE_ADDR", "localhost:9091")
+	feedAddr := cfg.String("FEED_SERVICE_ADDR", "localhost:9092")
+	redisURL := cfg.Required("REDIS_URL")
+	clientIPHeader := cfg.String("CLIENT_IP_HEADER", "")
 	mediaURL := cfg.Required("MEDIA_BASE_URL")
 	accessTTL := cfg.Duration("ACCESS_TOKEN_TTL", 15*time.Minute)
 	refreshTTL := cfg.Duration("REFRESH_TOKEN_TTL", 30*24*time.Hour)
@@ -76,6 +83,13 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	redisOpts, err := redis.ParseURL(redisURL)
+	if err != nil {
+		return fmt.Errorf("REDIS_URL: %w", err)
+	}
+	rdb := redis.NewClient(redisOpts) // connects on first use; the limiter copes if it cannot
+	defer rdb.Close()                 //nolint:errcheck // process is exiting
+
 	// Plaintext gRPC is acceptable only on the private service network.
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -95,9 +109,20 @@ func run(log *slog.Logger) error {
 	}
 	defer uploadConn.Close() //nolint:errcheck // process is exiting
 
+	feedConn, err := grpc.NewClient(feedAddr, opts...)
+	if err != nil {
+		return fmt.Errorf("feed-service client: %w", err)
+	}
+	defer feedConn.Close() //nolint:errcheck // process is exiting
+
+	// Derived, so that the signing key itself has only one use.
+	viewerKey := sha256.Sum256([]byte("viewer-hash:" + secret))
+
 	a := &api.API{
 		Auth: authSvc, Clips: clipv1.NewClipServiceClient(clipConn), Uploads: uploadv1.NewUploadServiceClient(uploadConn),
 		Ready: pool.Ping, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
+		Feed: feedv1.NewFeedServiceClient(feedConn), Limiter: &ratelimit.Limiter{Redis: rdb},
+		ViewerKey: viewerKey[:], ClientIPHeader: clientIPHeader,
 	}
 	srv := &http.Server{
 		Addr: addr, Handler: a.Routes(),

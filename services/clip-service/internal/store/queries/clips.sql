@@ -21,16 +21,22 @@ LIMIT @max_rows;
 UPDATE clips
 SET title = coalesce(sqlc.narg(title), title),
     visibility = coalesce(sqlc.narg(visibility), visibility),
-    updated_at = now()
+    version = version + 1, updated_at = now()
 WHERE id = @id AND owner_id = @owner_id AND deleted_at IS NULL
 RETURNING *;
 
--- name: ApplyStatus :execrows
+-- name: ApplyStatus :one
 UPDATE clips
 SET status = @status, status_version = @version, output_prefix = @output_prefix,
-    failure_reason = @failure_reason, updated_at = now()
-WHERE id = @id AND status_version < @version;
+    failure_reason = @failure_reason, version = version + 1, updated_at = now(),
+    ready_at = CASE WHEN @status = 'ready' THEN coalesce(ready_at, now()) ELSE ready_at END
+WHERE id = @id AND status_version < @version
+RETURNING *;
 
--- name: DeleteClip :execrows
-UPDATE clips SET deleted_at = now(), updated_at = now()
-WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL;
+-- name: DeleteClip :one
+UPDATE clips SET deleted_at = now(), version = version + 1, updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
+RETURNING *;
+
+-- name: GetClips :many
+SELECT * FROM clips WHERE id = ANY(@ids::uuid[]) AND deleted_at IS NULL;

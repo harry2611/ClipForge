@@ -19,11 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ClipService_CreateClip_FullMethodName = "/clip.v1.ClipService/CreateClip"
-	ClipService_GetClip_FullMethodName    = "/clip.v1.ClipService/GetClip"
-	ClipService_ListClips_FullMethodName  = "/clip.v1.ClipService/ListClips"
-	ClipService_UpdateClip_FullMethodName = "/clip.v1.ClipService/UpdateClip"
-	ClipService_DeleteClip_FullMethodName = "/clip.v1.ClipService/DeleteClip"
+	ClipService_CreateClip_FullMethodName    = "/clip.v1.ClipService/CreateClip"
+	ClipService_GetClip_FullMethodName       = "/clip.v1.ClipService/GetClip"
+	ClipService_ListClips_FullMethodName     = "/clip.v1.ClipService/ListClips"
+	ClipService_UpdateClip_FullMethodName    = "/clip.v1.ClipService/UpdateClip"
+	ClipService_BatchGetClips_FullMethodName = "/clip.v1.ClipService/BatchGetClips"
+	ClipService_DeleteClip_FullMethodName    = "/clip.v1.ClipService/DeleteClip"
 )
 
 // ClipServiceClient is the client API for ClipService service.
@@ -39,6 +40,9 @@ type ClipServiceClient interface {
 	GetClip(ctx context.Context, in *GetClipRequest, opts ...grpc.CallOption) (*GetClipResponse, error)
 	ListClips(ctx context.Context, in *ListClipsRequest, opts ...grpc.CallOption) (*ListClipsResponse, error)
 	UpdateClip(ctx context.Context, in *UpdateClipRequest, opts ...grpc.CallOption) (*UpdateClipResponse, error)
+	// BatchGetClips returns the clips that exist, in no particular order, whatever
+	// their status or visibility. For services, not end users.
+	BatchGetClips(ctx context.Context, in *BatchGetClipsRequest, opts ...grpc.CallOption) (*BatchGetClipsResponse, error)
 	DeleteClip(ctx context.Context, in *DeleteClipRequest, opts ...grpc.CallOption) (*DeleteClipResponse, error)
 }
 
@@ -90,6 +94,16 @@ func (c *clipServiceClient) UpdateClip(ctx context.Context, in *UpdateClipReques
 	return out, nil
 }
 
+func (c *clipServiceClient) BatchGetClips(ctx context.Context, in *BatchGetClipsRequest, opts ...grpc.CallOption) (*BatchGetClipsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BatchGetClipsResponse)
+	err := c.cc.Invoke(ctx, ClipService_BatchGetClips_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clipServiceClient) DeleteClip(ctx context.Context, in *DeleteClipRequest, opts ...grpc.CallOption) (*DeleteClipResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteClipResponse)
@@ -113,6 +127,9 @@ type ClipServiceServer interface {
 	GetClip(context.Context, *GetClipRequest) (*GetClipResponse, error)
 	ListClips(context.Context, *ListClipsRequest) (*ListClipsResponse, error)
 	UpdateClip(context.Context, *UpdateClipRequest) (*UpdateClipResponse, error)
+	// BatchGetClips returns the clips that exist, in no particular order, whatever
+	// their status or visibility. For services, not end users.
+	BatchGetClips(context.Context, *BatchGetClipsRequest) (*BatchGetClipsResponse, error)
 	DeleteClip(context.Context, *DeleteClipRequest) (*DeleteClipResponse, error)
 	mustEmbedUnimplementedClipServiceServer()
 }
@@ -135,6 +152,9 @@ func (UnimplementedClipServiceServer) ListClips(context.Context, *ListClipsReque
 }
 func (UnimplementedClipServiceServer) UpdateClip(context.Context, *UpdateClipRequest) (*UpdateClipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateClip not implemented")
+}
+func (UnimplementedClipServiceServer) BatchGetClips(context.Context, *BatchGetClipsRequest) (*BatchGetClipsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BatchGetClips not implemented")
 }
 func (UnimplementedClipServiceServer) DeleteClip(context.Context, *DeleteClipRequest) (*DeleteClipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteClip not implemented")
@@ -232,6 +252,24 @@ func _ClipService_UpdateClip_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClipService_BatchGetClips_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BatchGetClipsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClipServiceServer).BatchGetClips(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClipService_BatchGetClips_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClipServiceServer).BatchGetClips(ctx, req.(*BatchGetClipsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClipService_DeleteClip_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteClipRequest)
 	if err := dec(in); err != nil {
@@ -272,6 +310,10 @@ var ClipService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateClip",
 			Handler:    _ClipService_UpdateClip_Handler,
+		},
+		{
+			MethodName: "BatchGetClips",
+			Handler:    _ClipService_BatchGetClips_Handler,
 		},
 		{
 			MethodName: "DeleteClip",

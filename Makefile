@@ -1,4 +1,4 @@
-MODULES := gen pkg services/api-gateway services/clip-service services/upload-service services/transcode-worker
+MODULES := gen pkg services/api-gateway services/clip-service services/upload-service services/transcode-worker services/feed-service
 PKGS    := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
 .PHONY: tools gen lint test test-integration up down smoke

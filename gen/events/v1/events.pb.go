@@ -274,6 +274,139 @@ func (x *ClipStatusChanged) GetFailureReason() string {
 	return ""
 }
 
+// Topic "clip.changed", keyed by clip ID. Sent whenever a clip's public details
+// or visibility change.
+type ClipChanged struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ClipId string                 `protobuf:"bytes,1,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	// The clip's version after the change.
+	Version int64 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// Whether feeds should show the clip: ready, public and not deleted.
+	Listed        bool                   `protobuf:"varint,3,opt,name=listed,proto3" json:"listed,omitempty"`
+	ReadyAt       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=ready_at,json=readyAt,proto3" json:"ready_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClipChanged) Reset() {
+	*x = ClipChanged{}
+	mi := &file_events_v1_events_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClipChanged) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClipChanged) ProtoMessage() {}
+
+func (x *ClipChanged) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClipChanged.ProtoReflect.Descriptor instead.
+func (*ClipChanged) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ClipChanged) GetClipId() string {
+	if x != nil {
+		return x.ClipId
+	}
+	return ""
+}
+
+func (x *ClipChanged) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ClipChanged) GetListed() bool {
+	if x != nil {
+		return x.Listed
+	}
+	return false
+}
+
+func (x *ClipChanged) GetReadyAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadyAt
+	}
+	return nil
+}
+
+// Topic "view.recorded", keyed by clip ID.
+type ViewRecorded struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ClipId        string                 `protobuf:"bytes,2,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	ViewedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=viewed_at,json=viewedAt,proto3" json:"viewed_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ViewRecorded) Reset() {
+	*x = ViewRecorded{}
+	mi := &file_events_v1_events_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ViewRecorded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ViewRecorded) ProtoMessage() {}
+
+func (x *ViewRecorded) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ViewRecorded.ProtoReflect.Descriptor instead.
+func (*ViewRecorded) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ViewRecorded) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ViewRecorded) GetClipId() string {
+	if x != nil {
+		return x.ClipId
+	}
+	return ""
+}
+
+func (x *ViewRecorded) GetViewedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ViewedAt
+	}
+	return nil
+}
+
 var File_events_v1_events_proto protoreflect.FileDescriptor
 
 const file_events_v1_events_proto_rawDesc = "" +
@@ -301,7 +434,16 @@ const file_events_v1_events_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\x0e2\x13.clip.v1.ClipStatusR\x06status\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\x03R\aversion\x12#\n" +
 	"\routput_prefix\x18\x04 \x01(\tR\foutputPrefix\x12%\n" +
-	"\x0efailure_reason\x18\x05 \x01(\tR\rfailureReasonB\x98\x01\n" +
+	"\x0efailure_reason\x18\x05 \x01(\tR\rfailureReason\"\x8f\x01\n" +
+	"\vClipChanged\x12\x17\n" +
+	"\aclip_id\x18\x01 \x01(\tR\x06clipId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x16\n" +
+	"\x06listed\x18\x03 \x01(\bR\x06listed\x125\n" +
+	"\bready_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\areadyAt\"p\n" +
+	"\fViewRecorded\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
+	"\aclip_id\x18\x02 \x01(\tR\x06clipId\x127\n" +
+	"\tviewed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bviewedAtB\x98\x01\n" +
 	"\rcom.events.v1B\vEventsProtoP\x01Z5github.com/harry2611/clipforge/gen/events/v1;eventsv1\xa2\x02\x03EXX\xaa\x02\tEvents.V1\xca\x02\tEvents\\V1\xe2\x02\x15Events\\V1\\GPBMetadata\xea\x02\n" +
 	"Events::V1b\x06proto3"
 
@@ -317,22 +459,26 @@ func file_events_v1_events_proto_rawDescGZIP() []byte {
 	return file_events_v1_events_proto_rawDescData
 }
 
-var file_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_events_v1_events_proto_goTypes = []any{
 	(*UploadCompleted)(nil),       // 0: events.v1.UploadCompleted
 	(*ClipRequested)(nil),         // 1: events.v1.ClipRequested
 	(*ClipStatusChanged)(nil),     // 2: events.v1.ClipStatusChanged
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
-	(v1.ClipStatus)(0),            // 4: clip.v1.ClipStatus
+	(*ClipChanged)(nil),           // 3: events.v1.ClipChanged
+	(*ViewRecorded)(nil),          // 4: events.v1.ViewRecorded
+	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
+	(v1.ClipStatus)(0),            // 6: clip.v1.ClipStatus
 }
 var file_events_v1_events_proto_depIdxs = []int32{
-	3, // 0: events.v1.UploadCompleted.completed_at:type_name -> google.protobuf.Timestamp
-	4, // 1: events.v1.ClipStatusChanged.status:type_name -> clip.v1.ClipStatus
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	5, // 0: events.v1.UploadCompleted.completed_at:type_name -> google.protobuf.Timestamp
+	6, // 1: events.v1.ClipStatusChanged.status:type_name -> clip.v1.ClipStatus
+	5, // 2: events.v1.ClipChanged.ready_at:type_name -> google.protobuf.Timestamp
+	5, // 3: events.v1.ViewRecorded.viewed_at:type_name -> google.protobuf.Timestamp
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_events_v1_events_proto_init() }
@@ -346,7 +492,7 @@ func file_events_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_events_v1_events_proto_rawDesc), len(file_events_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

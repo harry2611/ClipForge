@@ -13,6 +13,7 @@ require (
 	github.com/harry2611/clipforge/gen v0.0.0
 	github.com/harry2611/clipforge/pkg v0.0.0
 	github.com/jackc/pgx/v5 v5.14.1
+	github.com/redis/go-redis/v9 v9.24.1
 	golang.org/x/crypto v0.58.0
 	google.golang.org/grpc v1.86.0
 )
@@ -70,6 +71,7 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
+	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/net v0.62.0 // indirect

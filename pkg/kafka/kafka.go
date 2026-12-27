@@ -20,6 +20,8 @@ const (
 	TopicUploadCompleted = "upload.completed"
 	TopicClipRequested   = "clip.requested"
 	TopicClipStatus      = "clip.status"
+	TopicClipChanged     = "clip.changed"
+	TopicViewRecorded    = "view.recorded"
 
 	deliveryTimeout = 10 * time.Second
 	partitions      = 6

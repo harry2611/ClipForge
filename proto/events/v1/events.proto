@@ -39,3 +39,21 @@ message ClipStatusChanged {
   // Safe to show to the user. Set when status is FAILED.
   string failure_reason = 5;
 }
+
+// Topic "clip.changed", keyed by clip ID. Sent whenever a clip's public details
+// or visibility change.
+message ClipChanged {
+  string clip_id = 1;
+  // The clip's version after the change.
+  int64 version = 2;
+  // Whether feeds should show the clip: ready, public and not deleted.
+  bool listed = 3;
+  google.protobuf.Timestamp ready_at = 4;
+}
+
+// Topic "view.recorded", keyed by clip ID.
+message ViewRecorded {
+  string id = 1;
+  string clip_id = 2;
+  google.protobuf.Timestamp viewed_at = 3;
+}

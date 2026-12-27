@@ -13,6 +13,9 @@ service ClipService {
   rpc GetClip(GetClipRequest) returns (GetClipResponse);
   rpc ListClips(ListClipsRequest) returns (ListClipsResponse);
   rpc UpdateClip(UpdateClipRequest) returns (UpdateClipResponse);
+  // BatchGetClips returns the clips that exist, in no particular order, whatever
+  // their status or visibility. For services, not end users.
+  rpc BatchGetClips(BatchGetClipsRequest) returns (BatchGetClipsResponse);
   rpc DeleteClip(DeleteClipRequest) returns (DeleteClipResponse);
 }
 
@@ -47,6 +50,9 @@ message Clip {
   string output_prefix = 11;
   // Set once FAILED; safe to show to the user.
   string failure_reason = 12;
+  // Grows with every change to the clip.
+  int64 version = 13;
+  google.protobuf.Timestamp ready_at = 14;
 }
 
 message CreateClipRequest {
@@ -91,6 +97,13 @@ message UpdateClipRequest {
 }
 message UpdateClipResponse {
   Clip clip = 1;
+}
+
+message BatchGetClipsRequest {
+  repeated string ids = 1;
+}
+message BatchGetClipsResponse {
+  repeated Clip clips = 1;
 }
 
 message DeleteClipRequest {

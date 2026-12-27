@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -88,16 +87,12 @@ func (a *API) getClip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listClips(w http.ResponseWriter, r *http.Request) {
-	var size int64
-	if s := r.URL.Query().Get("limit"); s != "" {
-		var err error
-		if size, err = strconv.ParseInt(s, 10, 32); err != nil || size < 1 {
-			writeError(w, r, http.StatusBadRequest, "invalid_argument", "limit must be a positive number")
-			return
-		}
+	size, cursor, ok := pageParams(w, r)
+	if !ok {
+		return
 	}
 	resp, err := a.Clips.ListClips(r.Context(), &clipv1.ListClipsRequest{
-		OwnerId: userID(r), PageSize: int32(size), PageToken: r.URL.Query().Get("cursor"),
+		OwnerId: userID(r), PageSize: size, PageToken: cursor,
 	})
 	if err != nil {
 		a.fail(w, r, err)

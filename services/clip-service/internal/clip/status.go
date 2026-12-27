@@ -10,6 +10,7 @@ import (
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
 	"github.com/harry2611/clipforge/pkg/kafka"
+	"github.com/harry2611/clipforge/pkg/pg"
 	"github.com/harry2611/clipforge/services/clip-service/internal/store"
 )
 
@@ -31,12 +32,15 @@ func (s *Server) ApplyStatus(ctx context.Context, payload []byte) error {
 	if err != nil || !ok {
 		return fmt.Errorf("%w: clip %q, status %v", kafka.ErrPoison, e.GetClipId(), e.GetStatus())
 	}
-	n, err := s.q.ApplyStatus(ctx, store.ApplyStatusParams{
-		ID: id, Status: name, Version: e.GetVersion(), OutputPrefix: e.GetOutputPrefix(), FailureReason: e.GetFailureReason(),
+	_, err = s.change(ctx, func(q *store.Queries) (store.Clip, error) {
+		return q.ApplyStatus(ctx, store.ApplyStatusParams{
+			ID: id, Status: name, Version: e.GetVersion(), OutputPrefix: e.GetOutputPrefix(), FailureReason: e.GetFailureReason(),
+		})
 	})
-	if err != nil {
+	applied := err == nil
+	if err != nil && !pg.IsNoRows(err) {
 		return fmt.Errorf("apply status: %w", err)
 	}
-	s.log.InfoContext(ctx, "clip status", "clip_id", id, "status", name, "version", e.GetVersion(), "applied", n == 1)
+	s.log.InfoContext(ctx, "clip status", "clip_id", id, "status", name, "version", e.GetVersion(), "applied", applied)
 	return nil
 }

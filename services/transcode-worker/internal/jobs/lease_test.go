@@ -115,12 +115,16 @@ func TestLeases(t *testing.T) {
 
 	t.Run("only one worker gets a job", func(t *testing.T) {
 		id := add(t)
+		// Long enough that no lease can expire here, however slow the machine.
+		// Any second claim is therefore a bug, not a reclaim.
+		s := worker("a")
+		s.LeaseFor = time.Minute
 		var mu sync.Mutex
 		var got []*Job
 		var wg sync.WaitGroup
 		for range 16 {
 			wg.Go(func() {
-				j, err := a.Claim(ctx)
+				j, err := s.Claim(ctx)
 				if err != nil {
 					t.Error(err)
 				}

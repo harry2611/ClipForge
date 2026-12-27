@@ -30,6 +30,16 @@ services:
       timeout: 5s
       retries: 30
 
+  redis:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   minio:
     # MinIO stopped publishing its own images; Chainguard builds this one from
     # a fork of the source. Keep in step with pkg/tests3.
@@ -98,6 +108,18 @@ services:
       minio: { condition: service_healthy }
     restart: on-failure
 
+  feed-service:
+    build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: feed-service } }
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CREATE_TOPICS: "true"
+      CLIP_SERVICE_ADDR: clip-service:9090
+    depends_on:
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    restart: on-failure
+
   api-gateway:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: api-gateway } }
     environment:
@@ -105,6 +127,8 @@ services:
       JWT_SECRET: local-development-secret-do-not-deploy
       CLIP_SERVICE_ADDR: clip-service:9090
       UPLOAD_SERVICE_ADDR: upload-service:9090
+      FEED_SERVICE_ADDR: feed-service:9090
+      REDIS_URL: redis://redis:6379/1
       SECURE_COOKIE: "false"
       MEDIA_BASE_URL: http://localhost:9000/media
     ports: ["127.0.0.1:8080:8080"]
@@ -112,9 +136,12 @@ services:
       postgres: { condition: service_healthy }
       clip-service: { condition: service_started }
       upload-service: { condition: service_started }
+      feed-service: { condition: service_started }
+      redis: { condition: service_healthy }
     restart: on-failure
 
 volumes:
+  redisdata:
   redpandadata:
   pgdata:
   miniodata:

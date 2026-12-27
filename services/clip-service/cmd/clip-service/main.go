@@ -70,7 +70,7 @@ func run(log *slog.Logger) error {
 	defer uploadConn.Close() //nolint:errcheck // process is exiting
 
 	if createTopics {
-		if err := kafka.EnsureTopics(ctx, brokers, kafka.TopicClipRequested, kafka.TopicClipStatus); err != nil {
+		if err := kafka.EnsureTopics(ctx, brokers, kafka.TopicClipRequested, kafka.TopicClipStatus, kafka.TopicClipChanged); err != nil {
 			return err
 		}
 	}

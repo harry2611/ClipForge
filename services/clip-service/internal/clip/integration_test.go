@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -103,6 +104,55 @@ func TestClips(t *testing.T) {
 		}
 	})
 
+	t.Run("public changes are announced with rising versions", func(t *testing.T) {
+		owner := uuid.NewString()
+		created, err := s.CreateClip(ctx, request(owner, ""))
+		wantCode(t, err, codes.OK)
+		id := created.Clip.Id
+		b, err := proto.Marshal(&eventsv1.ClipStatusChanged{ClipId: id, Status: clipv1.ClipStatus_CLIP_STATUS_READY, Version: 3, OutputPrefix: "p"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // the repeat changes nothing, so it must announce nothing
+			if err := s.ApplyStatus(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, v := range []clipv1.Visibility{clipv1.Visibility_VISIBILITY_UNLISTED, clipv1.Visibility_VISIBILITY_PUBLIC} {
+			_, err := s.UpdateClip(ctx, &clipv1.UpdateClipRequest{Id: id, OwnerId: owner, Visibility: &v})
+			wantCode(t, err, codes.OK)
+		}
+		batch, err := s.BatchGetClips(ctx, &clipv1.BatchGetClipsRequest{Ids: []string{id, uuid.NewString()}})
+		wantCode(t, err, codes.OK)
+		if len(batch.Clips) != 1 || batch.Clips[0].Version != 4 || batch.Clips[0].ReadyAt == nil {
+			t.Fatalf("batch %v", batch)
+		}
+		_, err = s.DeleteClip(ctx, &clipv1.DeleteClipRequest{Id: id, OwnerId: owner})
+		wantCode(t, err, codes.OK)
+
+		rows, err := pool.Query(ctx, "SELECT payload FROM outbox WHERE key = $1 AND topic = 'clip.changed' ORDER BY seq", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payloads, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []bool{true, false, true, false} // ready, unlisted, public, deleted
+		if len(payloads) != len(want) {
+			t.Fatalf("%d events, want %d", len(payloads), len(want))
+		}
+		for i, p := range payloads {
+			var e eventsv1.ClipChanged
+			if err := proto.Unmarshal(p, &e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Listed != want[i] || e.Version != int64(i+2) {
+				t.Errorf("event %d: %v", i, &e)
+			}
+		}
+	})
+
 	t.Run("ownership and lifecycle", func(t *testing.T) {
 		owner, other := uuid.NewString(), uuid.NewString()
 		created, err := s.CreateClip(ctx, request(owner, ""))
@@ -158,7 +208,7 @@ func TestClips(t *testing.T) {
 			}
 		}
 		var events int
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE key = $1", ids[0]).Scan(&events); err != nil || events != 1 {
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE key = $1 AND topic = 'clip.requested'", ids[0]).Scan(&events); err != nil || events != 1 {
 			t.Fatalf("%d ClipRequested events, %v", events, err)
 		}
 		changed := request(owner, "key-1")

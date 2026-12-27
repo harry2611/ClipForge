@@ -3,8 +3,9 @@
 A clips platform inspired by Twitch Clips: upload a video, pick a start and end,
 and get a short clip in several renditions. Written in Go, with a React frontend.
 
-**Status:** Phase 3 of 7. Auth, resumable uploads, clip CRUD and transcoding to
-HLS work end to end. Feeds and the frontend are not built yet.
+**Status:** Phase 4 of 7. Auth, resumable uploads, clip CRUD, transcoding to HLS,
+trending and recent feeds, and rate limiting work end to end. The frontend is not
+built yet.
 
 ## Architecture
 
@@ -20,15 +21,17 @@ flowchart LR
   clip -->|gRPC| up
   up --> udb[(Postgres<br/>uploads)]
   web -.->|presigned PUT| s3
-  gw -.->|gRPC| feed[feed-service]
+  gw -->|gRPC| feed[feed-service]
+  gw -->|rate limits| redis[(Redis)]
+  feed -->|gRPC| clip
   up --> s3[(S3 / MinIO)]
   clip <-->|outbox, status| k{{Redpanda}}
   up -->|outbox| k
   k <-->|requests, status| worker[transcode-worker]
   worker --> s3
   worker --> jdb[(Postgres<br/>transcode)]
-  k -.-> feed
-  feed -.-> redis[(Redis)]
+  k <-->|changes, views| feed
+  feed --> redis
 ```
 
 ## Run it
@@ -63,13 +66,16 @@ make tools gen         # after changing .proto or .sql files; needs buf and sqlc
 | GET | `/v1/clips?limit=&cursor=` | bearer | your clips, newest first |
 | GET | `/v1/clips/{id}` | optional | only the owner sees clips that are not ready |
 | PATCH, DELETE | `/v1/clips/{id}` | bearer | title and visibility can change; the time range cannot |
+| GET | `/v1/feed/trending`, `/v1/feed/recent` | optional | `limit` and `cursor`; follow `next_cursor` until it is empty |
+| POST | `/v1/clips/{id}/views` | optional | counts once per viewer per hour |
 | POST | `/v1/uploads` | bearer | starts an upload; returns the part size and count |
 | GET | `/v1/uploads/{id}` | bearer | lists stored parts, for resuming |
 | POST | `/v1/uploads/{id}/parts` | bearer | presigned PUT URLs for up to 32 parts |
 | POST | `/v1/uploads/{id}/complete` | bearer | safe to retry; the ID is then a `video_id` |
 | DELETE | `/v1/uploads/{id}` | bearer | aborts and removes the data |
 
-Errors look like `{"error": {"code", "message", "request_id"}}`.
+Requests over the limit get `429` with `Retry-After`. Errors look like
+`{"error": {"code", "message", "request_id"}}`.
 
 ## Layout
 

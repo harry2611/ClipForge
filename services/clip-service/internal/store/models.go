@@ -27,6 +27,8 @@ type Clip struct {
 	StatusVersion  int64
 	OutputPrefix   string
 	FailureReason  string
+	Version        int64
+	ReadyAt        *time.Time
 }
 
 type Outbox struct {

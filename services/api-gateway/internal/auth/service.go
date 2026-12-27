@@ -172,6 +172,22 @@ func (s *Service) User(ctx context.Context, id uuid.UUID) (store.User, error) {
 	return s.q.GetUser(ctx, id)
 }
 
+// DisplayNames returns names by user ID.
+func (s *Service) DisplayNames(ctx context.Context, ids []uuid.UUID) (map[string]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.q.GetDisplayNames(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get display names: %w", err)
+	}
+	names := make(map[string]string, len(rows))
+	for _, r := range rows {
+		names[r.ID.String()] = r.DisplayName
+	}
+	return names, nil
+}
+
 func (s *Service) Verify(accessToken string) (uuid.UUID, error) { return s.signer.Verify(accessToken) }
 
 func (s *Service) newSession(ctx context.Context, q *store.Queries, u store.User, family uuid.UUID) (*Session, error) {

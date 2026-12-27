@@ -5,6 +5,7 @@ use (
 	./pkg
 	./services/api-gateway
 	./services/clip-service
+	./services/feed-service
 	./services/transcode-worker
 	./services/upload-service
 )

@@ -21,3 +21,6 @@ UPDATE refresh_tokens SET used_at = now() WHERE token_hash = $1;
 
 -- name: RevokeFamily :exec
 UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL;
+
+-- name: GetDisplayNames :many
+SELECT id, display_name FROM users WHERE id = ANY(@ids::uuid[]);

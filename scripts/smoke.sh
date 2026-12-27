@@ -67,7 +67,25 @@ expect "${seconds%.*}" 20 "playable length"
 expect "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "${playback%/clips/*}/sources/$video")" 403 "source stays private"
 echo "ok   clip plays for ${seconds}s"
 
+# in_feed FEED succeeds when the clip is listed; events take a moment to arrive.
+in_feed() {
+  curl -s -m 5 "$base/v1/feed/$1?limit=50" >"$tmp/body"
+  [[ $(field '["clips"] and any(c["id"] == "'"$id"'" for c in b["clips"])') == True ]]
+}
+wait_for() { for _ in $(seq 1 40); do "$@" && return; sleep 0.25; done; echo "FAIL waiting for: $*"; exit 1; }
+gone() { ! in_feed "$1"; }
+views() { in_feed recent && [[ $(field '["clips"] and [c["views"] for c in b["clips"] if c["id"] == "'"$id"'"][0]') == "$1" ]]; }
+wait_for in_feed recent
+call 204 POST "/v1/clips/$id/views" -H "$auth"
+call 204 POST "/v1/clips/$id/views" -H "$auth" # same viewer, so not counted
+call 204 POST "/v1/clips/$id/views"
+wait_for views 2
+echo "ok   clip is in the feed with 2 views"
+
 call 200 PATCH "/v1/clips/$id" -H "$auth" -d '{"title":"Renamed"}'
 call 204 DELETE "/v1/clips/$id" -H "$auth"
 call 404 GET "/v1/clips/$id" -H "$auth"
+wait_for gone recent
+wait_for gone trending
+echo "ok   deleted clip left the feeds"
 echo "smoke test passed"

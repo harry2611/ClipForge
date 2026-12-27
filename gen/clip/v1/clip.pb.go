@@ -144,6 +144,9 @@ type Clip struct {
 	OutputPrefix string `protobuf:"bytes,11,opt,name=output_prefix,json=outputPrefix,proto3" json:"output_prefix,omitempty"`
 	// Set once FAILED; safe to show to the user.
 	FailureReason string `protobuf:"bytes,12,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
+	// Grows with every change to the clip.
+	Version       int64                  `protobuf:"varint,13,opt,name=version,proto3" json:"version,omitempty"`
+	ReadyAt       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=ready_at,json=readyAt,proto3" json:"ready_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -260,6 +263,20 @@ func (x *Clip) GetFailureReason() string {
 		return x.FailureReason
 	}
 	return ""
+}
+
+func (x *Clip) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *Clip) GetReadyAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadyAt
+	}
+	return nil
 }
 
 type CreateClipRequest struct {
@@ -721,6 +738,94 @@ func (x *UpdateClipResponse) GetClip() *Clip {
 	return nil
 }
 
+type BatchGetClipsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchGetClipsRequest) Reset() {
+	*x = BatchGetClipsRequest{}
+	mi := &file_clip_v1_clip_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchGetClipsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetClipsRequest) ProtoMessage() {}
+
+func (x *BatchGetClipsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clip_v1_clip_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetClipsRequest.ProtoReflect.Descriptor instead.
+func (*BatchGetClipsRequest) Descriptor() ([]byte, []int) {
+	return file_clip_v1_clip_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *BatchGetClipsRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+type BatchGetClipsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Clips         []*Clip                `protobuf:"bytes,1,rep,name=clips,proto3" json:"clips,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchGetClipsResponse) Reset() {
+	*x = BatchGetClipsResponse{}
+	mi := &file_clip_v1_clip_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchGetClipsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetClipsResponse) ProtoMessage() {}
+
+func (x *BatchGetClipsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clip_v1_clip_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetClipsResponse.ProtoReflect.Descriptor instead.
+func (*BatchGetClipsResponse) Descriptor() ([]byte, []int) {
+	return file_clip_v1_clip_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *BatchGetClipsResponse) GetClips() []*Clip {
+	if x != nil {
+		return x.Clips
+	}
+	return nil
+}
+
 type DeleteClipRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -731,7 +836,7 @@ type DeleteClipRequest struct {
 
 func (x *DeleteClipRequest) Reset() {
 	*x = DeleteClipRequest{}
-	mi := &file_clip_v1_clip_proto_msgTypes[9]
+	mi := &file_clip_v1_clip_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +848,7 @@ func (x *DeleteClipRequest) String() string {
 func (*DeleteClipRequest) ProtoMessage() {}
 
 func (x *DeleteClipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clip_v1_clip_proto_msgTypes[9]
+	mi := &file_clip_v1_clip_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +861,7 @@ func (x *DeleteClipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteClipRequest.ProtoReflect.Descriptor instead.
 func (*DeleteClipRequest) Descriptor() ([]byte, []int) {
-	return file_clip_v1_clip_proto_rawDescGZIP(), []int{9}
+	return file_clip_v1_clip_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteClipRequest) GetId() string {
@@ -781,7 +886,7 @@ type DeleteClipResponse struct {
 
 func (x *DeleteClipResponse) Reset() {
 	*x = DeleteClipResponse{}
-	mi := &file_clip_v1_clip_proto_msgTypes[10]
+	mi := &file_clip_v1_clip_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +898,7 @@ func (x *DeleteClipResponse) String() string {
 func (*DeleteClipResponse) ProtoMessage() {}
 
 func (x *DeleteClipResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clip_v1_clip_proto_msgTypes[10]
+	mi := &file_clip_v1_clip_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,14 +911,14 @@ func (x *DeleteClipResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteClipResponse.ProtoReflect.Descriptor instead.
 func (*DeleteClipResponse) Descriptor() ([]byte, []int) {
-	return file_clip_v1_clip_proto_rawDescGZIP(), []int{10}
+	return file_clip_v1_clip_proto_rawDescGZIP(), []int{12}
 }
 
 var File_clip_v1_clip_proto protoreflect.FileDescriptor
 
 const file_clip_v1_clip_proto_rawDesc = "" +
 	"\n" +
-	"\x12clip/v1/clip.proto\x12\aclip.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb8\x03\n" +
+	"\x12clip/v1/clip.proto\x12\aclip.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x89\x04\n" +
 	"\x04Clip\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bowner_id\x18\x02 \x01(\tR\aownerId\x12\x19\n" +
@@ -831,7 +936,9 @@ const file_clip_v1_clip_proto_rawDesc = "" +
 	"updated_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12#\n" +
 	"\routput_prefix\x18\v \x01(\tR\foutputPrefix\x12%\n" +
-	"\x0efailure_reason\x18\f \x01(\tR\rfailureReason\"\xef\x01\n" +
+	"\x0efailure_reason\x18\f \x01(\tR\rfailureReason\x12\x18\n" +
+	"\aversion\x18\r \x01(\x03R\aversion\x125\n" +
+	"\bready_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\areadyAt\"\xef\x01\n" +
 	"\x11CreateClipRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12\x19\n" +
 	"\bvideo_id\x18\x02 \x01(\tR\avideoId\x12\x14\n" +
@@ -867,7 +974,11 @@ const file_clip_v1_clip_proto_rawDesc = "" +
 	"\x06_titleB\r\n" +
 	"\v_visibility\"7\n" +
 	"\x12UpdateClipResponse\x12!\n" +
-	"\x04clip\x18\x01 \x01(\v2\r.clip.v1.ClipR\x04clip\">\n" +
+	"\x04clip\x18\x01 \x01(\v2\r.clip.v1.ClipR\x04clip\"(\n" +
+	"\x14BatchGetClipsRequest\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"<\n" +
+	"\x15BatchGetClipsResponse\x12#\n" +
+	"\x05clips\x18\x01 \x03(\v2\r.clip.v1.ClipR\x05clips\">\n" +
 	"\x11DeleteClipRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bowner_id\x18\x02 \x01(\tR\aownerId\"\x14\n" +
@@ -883,14 +994,15 @@ const file_clip_v1_clip_proto_rawDesc = "" +
 	"Visibility\x12\x1a\n" +
 	"\x16VISIBILITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11VISIBILITY_PUBLIC\x10\x01\x12\x17\n" +
-	"\x13VISIBILITY_UNLISTED\x10\x022\xe4\x02\n" +
+	"\x13VISIBILITY_UNLISTED\x10\x022\xb4\x03\n" +
 	"\vClipService\x12E\n" +
 	"\n" +
 	"CreateClip\x12\x1a.clip.v1.CreateClipRequest\x1a\x1b.clip.v1.CreateClipResponse\x12<\n" +
 	"\aGetClip\x12\x17.clip.v1.GetClipRequest\x1a\x18.clip.v1.GetClipResponse\x12B\n" +
 	"\tListClips\x12\x19.clip.v1.ListClipsRequest\x1a\x1a.clip.v1.ListClipsResponse\x12E\n" +
 	"\n" +
-	"UpdateClip\x12\x1a.clip.v1.UpdateClipRequest\x1a\x1b.clip.v1.UpdateClipResponse\x12E\n" +
+	"UpdateClip\x12\x1a.clip.v1.UpdateClipRequest\x1a\x1b.clip.v1.UpdateClipResponse\x12N\n" +
+	"\rBatchGetClips\x12\x1d.clip.v1.BatchGetClipsRequest\x1a\x1e.clip.v1.BatchGetClipsResponse\x12E\n" +
 	"\n" +
 	"DeleteClip\x12\x1a.clip.v1.DeleteClipRequest\x1a\x1b.clip.v1.DeleteClipResponseB\x88\x01\n" +
 	"\vcom.clip.v1B\tClipProtoP\x01Z1github.com/harry2611/clipforge/gen/clip/v1;clipv1\xa2\x02\x03CXX\xaa\x02\aClip.V1\xca\x02\aClip\\V1\xe2\x02\x13Clip\\V1\\GPBMetadata\xea\x02\bClip::V1b\x06proto3"
@@ -908,7 +1020,7 @@ func file_clip_v1_clip_proto_rawDescGZIP() []byte {
 }
 
 var file_clip_v1_clip_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_clip_v1_clip_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_clip_v1_clip_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_clip_v1_clip_proto_goTypes = []any{
 	(ClipStatus)(0),               // 0: clip.v1.ClipStatus
 	(Visibility)(0),               // 1: clip.v1.Visibility
@@ -921,36 +1033,42 @@ var file_clip_v1_clip_proto_goTypes = []any{
 	(*ListClipsResponse)(nil),     // 8: clip.v1.ListClipsResponse
 	(*UpdateClipRequest)(nil),     // 9: clip.v1.UpdateClipRequest
 	(*UpdateClipResponse)(nil),    // 10: clip.v1.UpdateClipResponse
-	(*DeleteClipRequest)(nil),     // 11: clip.v1.DeleteClipRequest
-	(*DeleteClipResponse)(nil),    // 12: clip.v1.DeleteClipResponse
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*BatchGetClipsRequest)(nil),  // 11: clip.v1.BatchGetClipsRequest
+	(*BatchGetClipsResponse)(nil), // 12: clip.v1.BatchGetClipsResponse
+	(*DeleteClipRequest)(nil),     // 13: clip.v1.DeleteClipRequest
+	(*DeleteClipResponse)(nil),    // 14: clip.v1.DeleteClipResponse
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_clip_v1_clip_proto_depIdxs = []int32{
 	0,  // 0: clip.v1.Clip.status:type_name -> clip.v1.ClipStatus
 	1,  // 1: clip.v1.Clip.visibility:type_name -> clip.v1.Visibility
-	13, // 2: clip.v1.Clip.created_at:type_name -> google.protobuf.Timestamp
-	13, // 3: clip.v1.Clip.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 4: clip.v1.CreateClipRequest.visibility:type_name -> clip.v1.Visibility
-	2,  // 5: clip.v1.CreateClipResponse.clip:type_name -> clip.v1.Clip
-	2,  // 6: clip.v1.GetClipResponse.clip:type_name -> clip.v1.Clip
-	2,  // 7: clip.v1.ListClipsResponse.clips:type_name -> clip.v1.Clip
-	1,  // 8: clip.v1.UpdateClipRequest.visibility:type_name -> clip.v1.Visibility
-	2,  // 9: clip.v1.UpdateClipResponse.clip:type_name -> clip.v1.Clip
-	3,  // 10: clip.v1.ClipService.CreateClip:input_type -> clip.v1.CreateClipRequest
-	5,  // 11: clip.v1.ClipService.GetClip:input_type -> clip.v1.GetClipRequest
-	7,  // 12: clip.v1.ClipService.ListClips:input_type -> clip.v1.ListClipsRequest
-	9,  // 13: clip.v1.ClipService.UpdateClip:input_type -> clip.v1.UpdateClipRequest
-	11, // 14: clip.v1.ClipService.DeleteClip:input_type -> clip.v1.DeleteClipRequest
-	4,  // 15: clip.v1.ClipService.CreateClip:output_type -> clip.v1.CreateClipResponse
-	6,  // 16: clip.v1.ClipService.GetClip:output_type -> clip.v1.GetClipResponse
-	8,  // 17: clip.v1.ClipService.ListClips:output_type -> clip.v1.ListClipsResponse
-	10, // 18: clip.v1.ClipService.UpdateClip:output_type -> clip.v1.UpdateClipResponse
-	12, // 19: clip.v1.ClipService.DeleteClip:output_type -> clip.v1.DeleteClipResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	15, // 2: clip.v1.Clip.created_at:type_name -> google.protobuf.Timestamp
+	15, // 3: clip.v1.Clip.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 4: clip.v1.Clip.ready_at:type_name -> google.protobuf.Timestamp
+	1,  // 5: clip.v1.CreateClipRequest.visibility:type_name -> clip.v1.Visibility
+	2,  // 6: clip.v1.CreateClipResponse.clip:type_name -> clip.v1.Clip
+	2,  // 7: clip.v1.GetClipResponse.clip:type_name -> clip.v1.Clip
+	2,  // 8: clip.v1.ListClipsResponse.clips:type_name -> clip.v1.Clip
+	1,  // 9: clip.v1.UpdateClipRequest.visibility:type_name -> clip.v1.Visibility
+	2,  // 10: clip.v1.UpdateClipResponse.clip:type_name -> clip.v1.Clip
+	2,  // 11: clip.v1.BatchGetClipsResponse.clips:type_name -> clip.v1.Clip
+	3,  // 12: clip.v1.ClipService.CreateClip:input_type -> clip.v1.CreateClipRequest
+	5,  // 13: clip.v1.ClipService.GetClip:input_type -> clip.v1.GetClipRequest
+	7,  // 14: clip.v1.ClipService.ListClips:input_type -> clip.v1.ListClipsRequest
+	9,  // 15: clip.v1.ClipService.UpdateClip:input_type -> clip.v1.UpdateClipRequest
+	11, // 16: clip.v1.ClipService.BatchGetClips:input_type -> clip.v1.BatchGetClipsRequest
+	13, // 17: clip.v1.ClipService.DeleteClip:input_type -> clip.v1.DeleteClipRequest
+	4,  // 18: clip.v1.ClipService.CreateClip:output_type -> clip.v1.CreateClipResponse
+	6,  // 19: clip.v1.ClipService.GetClip:output_type -> clip.v1.GetClipResponse
+	8,  // 20: clip.v1.ClipService.ListClips:output_type -> clip.v1.ListClipsResponse
+	10, // 21: clip.v1.ClipService.UpdateClip:output_type -> clip.v1.UpdateClipResponse
+	12, // 22: clip.v1.ClipService.BatchGetClips:output_type -> clip.v1.BatchGetClipsResponse
+	14, // 23: clip.v1.ClipService.DeleteClip:output_type -> clip.v1.DeleteClipResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_clip_v1_clip_proto_init() }
@@ -965,7 +1083,7 @@ func file_clip_v1_clip_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clip_v1_clip_proto_rawDesc), len(file_clip_v1_clip_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

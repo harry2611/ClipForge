@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/reqid"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
@@ -33,10 +34,16 @@ type API struct {
 	Auth         *auth.Service
 	Clips        clipv1.ClipServiceClient
 	Uploads      uploadv1.UploadServiceClient
+	Feed         feedv1.FeedServiceClient
+	Limiter      Limiter
 	Ready        func(context.Context) error
 	Log          *slog.Logger
 	SecureCookie bool
 	MediaBaseURL string // where browsers fetch finished clips, without a trailing slash
+	ViewerKey    []byte // keys the hash that identifies viewers
+	// ClientIPHeader names the header in which a trusted proxy puts the client's
+	// address. Empty means clients connect directly.
+	ClientIPHeader string
 }
 
 func (a *API) Routes() http.Handler {
@@ -54,14 +61,22 @@ func (a *API) Routes() http.Handler {
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(limitRequest)
-		r.Post("/auth/signup", a.signup)
-		r.Post("/auth/login", a.login)
-		r.Post("/auth/refresh", a.refresh)
-		r.Post("/auth/logout", a.logout)
-		r.With(a.identify(false)).Get("/clips/{id}", a.getClip)
-
 		r.Group(func(r chi.Router) {
-			r.Use(a.identify(true))
+			r.Use(a.limit(credentialLimit))
+			r.Post("/auth/signup", a.signup)
+			r.Post("/auth/login", a.login)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(a.identify(false), a.limit(apiLimit))
+			r.Post("/auth/refresh", a.refresh)
+			r.Post("/auth/logout", a.logout)
+			r.Get("/clips/{id}", a.getClip)
+			r.Post("/clips/{id}/views", a.recordView)
+			r.Get("/feed/trending", a.trending)
+			r.Get("/feed/recent", a.recent)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(a.identify(true), a.limit(apiLimit))
 			r.Get("/me", a.me)
 			r.Post("/clips", a.createClip)
 			r.Get("/clips", a.listClips)

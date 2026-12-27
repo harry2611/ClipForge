@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const getDisplayNames = `-- name: GetDisplayNames :many
+SELECT id, display_name FROM users WHERE id = ANY($1::uuid[])
+`
+
+type GetDisplayNamesRow struct {
+	ID          uuid.UUID
+	DisplayName string
+}
+
+func (q *Queries) GetDisplayNames(ctx context.Context, ids []uuid.UUID) ([]GetDisplayNamesRow, error) {
+	rows, err := q.db.Query(ctx, getDisplayNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetDisplayNamesRow
+	for rows.Next() {
+		var i GetDisplayNamesRow
+		if err := rows.Scan(&i.ID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUser = `-- name: GetUser :one
 SELECT id, email, display_name, password_hash, created_at FROM users WHERE id = $1
 `

@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package feed.v1;
+
+import "clip/v1/clip.proto";
+
+// FeedService ranks finished public clips. Its data lives in Redis and is built
+// from events.
+service FeedService {
+  // ListTrending ranks clips by views that lose weight as they age.
+  rpc ListTrending(ListTrendingRequest) returns (ListTrendingResponse);
+  // ListRecent lists clips newest first.
+  rpc ListRecent(ListRecentRequest) returns (ListRecentResponse);
+  // RecordView counts at most one view per viewer and clip in a time window.
+  rpc RecordView(RecordViewRequest) returns (RecordViewResponse);
+}
+
+message FeedItem {
+  clip.v1.Clip clip = 1;
+  int64 views = 2;
+}
+
+message ListTrendingRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListTrendingResponse {
+  // May be shorter than page_size, even with more pages to come.
+  repeated FeedItem items = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message ListRecentRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListRecentResponse {
+  repeated FeedItem items = 1;
+  string next_page_token = 2;
+}
+
+message RecordViewRequest {
+  string clip_id = 1;
+  // Identifies the viewer without revealing who they are.
+  string viewer_key = 2;
+}
+message RecordViewResponse {}
