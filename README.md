@@ -13,8 +13,8 @@ agreement, and ranking a feed that changes with every view.
 ![The clip editor, with a filmstrip and yellow trim handles](docs/images/editor.jpg)
 ![The feed of new clips](docs/images/feed.jpg)
 
-**Status:** phases 1 to 6 of 7 are done, and everything described here works
-locally. See the [roadmap](#roadmap) for what is missing.
+**Status:** complete, and everything described here works locally. There is no
+hosted demo. See [known limits](#known-limits) for what is missing.
 
 - [Highlights](#highlights)
 - [Quick start](#quick-start)
@@ -22,6 +22,7 @@ locally. See the [roadmap](#roadmap) for what is missing.
 - [How a clip is made](#how-a-clip-is-made)
 - [What happens when things fail](#what-happens-when-things-fail)
 - [How the feed works](#how-the-feed-works)
+- [Benchmarks](#benchmarks)
 - [Monitoring](#monitoring)
 - [Kubernetes](#kubernetes)
 - [API](#api)
@@ -42,6 +43,8 @@ locally. See the [roadmap](#roadmap) for what is missing.
 - **Workers that can crash.** Workers hold jobs by lease and renew them with
   heartbeats. If one dies, another takes over, and a clip is still published only
   once ([leases](docs/adr/0005-kafka-events-and-postgres-leases.md)).
+- **Tested by breaking it.** With workers killed and frozen, and Kafka and Postgres
+  killed, all 48 clips were published exactly once ([results](#benchmarks)).
 - **A trending feed without batch jobs.** Views lose half their weight every six
   hours, and clips nobody watches cost nothing to keep ranked
   ([ranking](docs/adr/0007-feed-ranking-and-cache.md)).
@@ -199,12 +202,8 @@ twice, but it is published once.
 | Redis is down | The feed answers 503. Everything else works, without rate limits. |
 | A reload interrupts a session refresh | The old refresh token still works for 10 seconds, so the user stays signed in. |
 
-You can try the most interesting one while a clip is rendering:
-
-```sh
-docker compose up -d --scale transcode-worker=2
-docker kill clipforge-transcode-worker-1
-```
+To see it happen, run `make chaos` while the stack is up. It adds test clips to
+your data.
 
 ## How the feed works
 
@@ -223,6 +222,55 @@ from putting an old copy back just after a change.
 
 **Counting.** A viewer counts once per clip per hour, after three seconds of
 playback. Viewers are stored as keyed hashes, not as addresses.
+
+## Benchmarks
+
+Measured on a GitHub Actions runner with 4 CPU cores and 16 GB of memory. The
+whole stack, its databases and the load generator shared that machine, with one
+replica of each service. All numbers are from
+[this run](https://github.com/harry2611/ClipForge/actions/runs/52098504346).
+
+### Load
+
+Traffic of people watching clips: 65% feeds, 20% single clips, 10% views, and 5%
+"my clips". Requests arrive at a fixed rate, whether or not the server keeps up.
+Rate limiting stays on, and each request comes from another address.
+
+| Requests per second | p50 | p95 | p99 | Failed |
+|---|---|---|---|---|
+| 500, for a minute, three times | 1.7 ms | 2.6 to 2.7 ms | 3.9 to 4.4 ms | 0 |
+| 1,000 | 2.4 ms | 7.9 ms | 18 ms | 0 |
+| **1,500** | **8.7 ms** | **84 ms** | **133 ms** | **0** |
+| 2,000 wanted, 1,710 served | 496 ms | 1,064 ms | 1,293 ms | 0 |
+| 4,000 wanted, 2,033 served | 901 ms | 1,339 ms | 1,469 ms | 0 |
+
+So this setup sustains 1,500 requests per second within its response time
+objective, and is full somewhere below 2,000. Beyond that it gets slow, but does
+not fail. Feeds are the most expensive: at 1,500 per second their p95 is about 100 ms,
+against 24 ms for a single clip. Higher rates ran for 20 seconds each.
+
+### Chaos
+
+Two workers make one-minute clips while parts of the system are killed with
+`SIGKILL`:
+
+| What | Result |
+|---|---|
+| Kill a worker in the middle of two clips, five times | taken over after 52 s, ready after 82 s (medians) |
+| Freeze a worker until others have finished its clips, then wake it | it throws its own work away |
+| Kill Kafka for five seconds | all six clips ready 82 s later |
+| Kill Postgres for five seconds | all six clips ready 83 s later |
+| **Clips published exactly once, and playable** | **48 of 48** |
+
+Taking over means waiting for the 30-second lease to run out, and then for the
+other worker to have room. A shorter lease would speed up the first part.
+
+The test counts the "ready" events that both the worker and clip-service recorded
+for each clip. To check that it can fail, the two safeguards against woken workers
+were removed once: it then found the clips that were announced twice.
+
+To repeat this, start the "Benchmark" workflow in the Actions tab, or run
+`make down bench` on a quiet machine with k6 installed.
 
 ## Monitoring
 
@@ -355,6 +403,8 @@ You need Go 1.27, Node 22, pnpm, ffmpeg and golangci-lint. Changing `.proto` or
 | `make test-web` | frontend lint, unit tests, type check and build |
 | `make smoke` | the API from sign-up to playback, against the running stack |
 | `make e2e` | the same journey in Chrome, including a paused upload |
+| `make chaos` | kills parts of the running stack and checks every clip |
+| `make bench` | load and chaos tests on a stack of their own |
 | `make lint` | Go lint |
 | `make check-config` | alert rules and their tests, monitoring and CI config |
 | `make tools gen` | regenerate gRPC and SQL code |
@@ -362,7 +412,7 @@ You need Go 1.27, Node 22, pnpm, ffmpeg and golangci-lint. Changing `.proto` or
 For work on the frontend, run `make up`, then `pnpm dev` in `web/`. It serves the
 app on port 5173 and passes API calls to the running stack.
 
-CI runs all of these on every push and pull request. It also checks that the
+CI runs all of these except the benchmark on every push and pull request. It also checks that the
 generated code is up to date, and runs the smoke test on a Kubernetes cluster.
 
 Integration tests start throwaway containers, so they need Docker but not the
@@ -374,6 +424,7 @@ a cache write that races with a change.
 proto/      gRPC and event contracts     gen/     code generated from them
 pkg/        packages shared by services  deploy/  Dockerfiles, Kubernetes, monitoring
 services/   one Go module per service    docs/    decision records, runbook
+test/       load and chaos tests
 web/        the React app                scripts/ smoke test, kind
 ```
 
@@ -416,6 +467,7 @@ only.
 - An attempt that crashes can leave unused files in storage. Nothing removes them
   yet, nor the files of deleted clips.
 - Redis holds the only copy of view totals.
+- Under overload, requests wait instead of being turned away early.
 - Published events and idempotency keys are kept forever, so their tables grow.
 - There is no page listing past uploads. "Cut another clip" on a clip leads back
   to its video.
@@ -431,5 +483,5 @@ only.
 - [x] **5. Frontend:** upload, editor, dashboard, feed, playback
 - [x] **6. Operations:** tracing, metrics, dashboards with SLOs, circuit breaker,
   CI, Kubernetes, runbook
-- [ ] **7. Proof:** load and chaos tests, with measured latency, throughput and
+- [x] **7. Proof:** load and chaos tests, with measured latency, throughput and
   recovery time
