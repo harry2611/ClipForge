@@ -1,0 +1,40 @@
+# Local development only: every credential here is a throwaway.
+name: clipforge
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: dev
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # TCP, because the server run during init only listens on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  clip-service:
+    build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: clip-service } }
+    environment:
+      DATABASE_URL: postgres://postgres:dev@postgres:5432/clips?sslmode=disable
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: on-failure
+
+  api-gateway:
+    build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: api-gateway } }
+    environment:
+      DATABASE_URL: postgres://postgres:dev@postgres:5432/gateway?sslmode=disable
+      JWT_SECRET: local-development-secret-do-not-deploy
+      CLIP_SERVICE_ADDR: clip-service:9090
+      SECURE_COOKIE: "false"
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clip-service: { condition: service_started }
+    restart: on-failure
+
+volumes:
+  pgdata:

@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package clip.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ClipService owns clip metadata and enforces clip ownership. It is internal:
+// callers (the gateway) have already authenticated the user IDs they pass.
+service ClipService {
+  // CreateClip is idempotent per (owner_id, idempotency_key) when a key is set.
+  rpc CreateClip(CreateClipRequest) returns (CreateClipResponse);
+  // GetClip hides clips that are not READY from everyone except their owner.
+  rpc GetClip(GetClipRequest) returns (GetClipResponse);
+  rpc ListClips(ListClipsRequest) returns (ListClipsResponse);
+  rpc UpdateClip(UpdateClipRequest) returns (UpdateClipResponse);
+  rpc DeleteClip(DeleteClipRequest) returns (DeleteClipResponse);
+}
+
+enum ClipStatus {
+  CLIP_STATUS_UNSPECIFIED = 0;
+  CLIP_STATUS_PENDING = 1;
+  CLIP_STATUS_PROCESSING = 2;
+  CLIP_STATUS_READY = 3;
+  CLIP_STATUS_FAILED = 4;
+}
+
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  // Listed in feeds.
+  VISIBILITY_PUBLIC = 1;
+  // Viewable by link, never listed in feeds.
+  VISIBILITY_UNLISTED = 2;
+}
+
+message Clip {
+  string id = 1;
+  string owner_id = 2;
+  string video_id = 3;
+  string title = 4;
+  int64 start_ms = 5;
+  int64 end_ms = 6;
+  ClipStatus status = 7;
+  Visibility visibility = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message CreateClipRequest {
+  string owner_id = 1;
+  string video_id = 2;
+  string title = 3;
+  int64 start_ms = 4;
+  int64 end_ms = 5;
+  Visibility visibility = 6;
+  string idempotency_key = 7;
+}
+message CreateClipResponse {
+  Clip clip = 1;
+}
+
+message GetClipRequest {
+  string id = 1;
+  // Empty for anonymous viewers.
+  string viewer_id = 2;
+}
+message GetClipResponse {
+  Clip clip = 1;
+}
+
+message ListClipsRequest {
+  string owner_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+message ListClipsResponse {
+  repeated Clip clips = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+// The time range is immutable: changing it would need a new render.
+message UpdateClipRequest {
+  string id = 1;
+  string owner_id = 2;
+  optional string title = 3;
+  optional Visibility visibility = 4;
+}
+message UpdateClipResponse {
+  Clip clip = 1;
+}
+
+message DeleteClipRequest {
+  string id = 1;
+  string owner_id = 2;
+}
+message DeleteClipResponse {}
