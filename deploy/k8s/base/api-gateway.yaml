@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api-gateway }
+  template:
+    metadata:
+      labels: { app: api-gateway }
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: api-gateway } }
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api-gateway
+          image: clipforge/api-gateway
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: clipforge } }]
+          env:
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: clipforge, key: gateway-database-url } } }
+            - { name: REDIS_URL, valueFrom: { secretKeyRef: { name: clipforge, key: gateway-redis-url } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: clipforge, key: jwt-secret } } }
+            - { name: CLIP_SERVICE_ADDR, value: "clip-service:9090" }
+            - { name: UPLOAD_SERVICE_ADDR, value: "upload-service:9090" }
+            - { name: FEED_SERVICE_ADDR, value: "feed-service:9090" }
+            - { name: CLIENT_IP_HEADER, value: "X-Real-IP" }
+          ports: [{ name: http, containerPort: 8080 }, { name: metrics, containerPort: 9100 }]
+          startupProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
+          # Traffic keeps arriving until every proxy knows this pod is leaving.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+spec:
+  selector: { app: api-gateway }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: api-gateway }

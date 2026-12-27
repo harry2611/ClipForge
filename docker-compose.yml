@@ -1,5 +1,9 @@
 # Local development only: every credential here is a throwaway.
 name: clipforge
+
+x-traces: &traces
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -59,6 +63,7 @@ services:
   upload-service:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: upload-service } }
     environment:
+      <<: *traces
       DATABASE_URL: postgres://postgres:dev@postgres:5432/uploads?sslmode=disable
       S3_BUCKET: media
       S3_ENDPOINT: http://minio:9000
@@ -79,6 +84,7 @@ services:
   clip-service:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: clip-service } }
     environment:
+      <<: *traces
       DATABASE_URL: postgres://postgres:dev@postgres:5432/clips?sslmode=disable
       UPLOAD_SERVICE_ADDR: upload-service:9090
       KAFKA_BROKERS: redpanda:9092
@@ -91,6 +97,7 @@ services:
   transcode-worker:
     build: { context: ., dockerfile: deploy/worker.Dockerfile }
     environment:
+      <<: *traces
       DATABASE_URL: postgres://postgres:dev@postgres:5432/transcode?sslmode=disable
       KAFKA_BROKERS: redpanda:9092
       KAFKA_CREATE_TOPICS: "true"
@@ -111,6 +118,7 @@ services:
   feed-service:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: feed-service } }
     environment:
+      <<: *traces
       REDIS_URL: redis://redis:6379/0
       KAFKA_BROKERS: redpanda:9092
       KAFKA_CREATE_TOPICS: "true"
@@ -123,6 +131,7 @@ services:
   api-gateway:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: api-gateway } }
     environment:
+      <<: *traces
       DATABASE_URL: postgres://postgres:dev@postgres:5432/gateway?sslmode=disable
       JWT_SECRET: local-development-secret-do-not-deploy
       CLIP_SERVICE_ADDR: clip-service:9090
@@ -150,7 +159,36 @@ services:
     depends_on:
       api-gateway: { condition: service_started }
 
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/rules.yml:/etc/prometheus/rules.yml:ro
+      - promdata:/prometheus
+
+  # Accepts OpenTelemetry directly, so there is no separate collector. Traces are
+  # kept in memory.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:16686:16686"]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: dev
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/clipforge.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports: ["127.0.0.1:3001:3000"]
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
+  promdata:
   redisdata:
   redpandadata:
   pgdata:

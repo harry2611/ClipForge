@@ -1,0 +1,156 @@
+# Service level objectives, measured over 30 days:
+#   99.5% of API requests succeed
+#   95% of API requests take at most 300 ms
+#   95% of clips are ready within a minute
+#
+# What is left over is the error budget. Alerts fire on how fast it is being
+# spent: at 14.4 times the sustainable rate a month's budget lasts two days, and
+# at 6 times, five days. The short window ends an alert soon after recovery.
+groups:
+  # API requests that failed.
+  - name: slo_api_errors
+    rules:
+      - record: slo:api_errors:ratio_5m
+        expr: |
+          (sum(rate(http_request_duration_seconds_count{code=~"5.."}[5m])) or vector(0))
+          / sum(rate(http_request_duration_seconds_count[5m]))
+      - record: slo:api_errors:ratio_30m
+        expr: |
+          (sum(rate(http_request_duration_seconds_count{code=~"5.."}[30m])) or vector(0))
+          / sum(rate(http_request_duration_seconds_count[30m]))
+      - record: slo:api_errors:ratio_1h
+        expr: |
+          (sum(rate(http_request_duration_seconds_count{code=~"5.."}[1h])) or vector(0))
+          / sum(rate(http_request_duration_seconds_count[1h]))
+      - record: slo:api_errors:ratio_6h
+        expr: |
+          (sum(rate(http_request_duration_seconds_count{code=~"5.."}[6h])) or vector(0))
+          / sum(rate(http_request_duration_seconds_count[6h]))
+  # API requests that took over 300 ms. Completing an upload is left out: joining
+  # the parts of a large file takes seconds..
+  - name: slo_api_slow
+    rules:
+      - record: slo:api_slow:ratio_5m
+        expr: |
+          1 - sum(rate(http_request_duration_seconds_bucket{le="0.3",route!="/v1/uploads/{id}/complete"}[5m]))
+          / sum(rate(http_request_duration_seconds_count{route!="/v1/uploads/{id}/complete"}[5m]))
+      - record: slo:api_slow:ratio_30m
+        expr: |
+          1 - sum(rate(http_request_duration_seconds_bucket{le="0.3",route!="/v1/uploads/{id}/complete"}[30m]))
+          / sum(rate(http_request_duration_seconds_count{route!="/v1/uploads/{id}/complete"}[30m]))
+      - record: slo:api_slow:ratio_1h
+        expr: |
+          1 - sum(rate(http_request_duration_seconds_bucket{le="0.3",route!="/v1/uploads/{id}/complete"}[1h]))
+          / sum(rate(http_request_duration_seconds_count{route!="/v1/uploads/{id}/complete"}[1h]))
+      - record: slo:api_slow:ratio_6h
+        expr: |
+          1 - sum(rate(http_request_duration_seconds_bucket{le="0.3",route!="/v1/uploads/{id}/complete"}[6h]))
+          / sum(rate(http_request_duration_seconds_count{route!="/v1/uploads/{id}/complete"}[6h]))
+  # Clips that took over a minute to be ready, including waits and retries.
+  # Prometheus 3 stores the label of a whole-number bucket as "60.0".
+  - name: slo_clips_slow
+    rules:
+      - record: slo:clips_slow:ratio_5m
+        expr: |
+          1 - sum(rate(transcode_ready_seconds_bucket{le=~"60(.0)?"}[5m]))
+          / sum(rate(transcode_ready_seconds_count[5m]))
+      - record: slo:clips_slow:ratio_30m
+        expr: |
+          1 - sum(rate(transcode_ready_seconds_bucket{le=~"60(.0)?"}[30m]))
+          / sum(rate(transcode_ready_seconds_count[30m]))
+      - record: slo:clips_slow:ratio_1h
+        expr: |
+          1 - sum(rate(transcode_ready_seconds_bucket{le=~"60(.0)?"}[1h]))
+          / sum(rate(transcode_ready_seconds_count[1h]))
+      - record: slo:clips_slow:ratio_6h
+        expr: |
+          1 - sum(rate(transcode_ready_seconds_bucket{le=~"60(.0)?"}[6h]))
+          / sum(rate(transcode_ready_seconds_count[6h]))
+  - name: slo_alerts
+    rules:
+      - alert: ApiErrorsFast
+        expr: slo:api_errors:ratio_1h > 14.4 * 0.005 and slo:api_errors:ratio_5m > 14.4 * 0.005
+        labels: { severity: page }
+        annotations:
+          summary: "API requests are failing: {{ $value | humanizePercentage }} over 1h"
+          runbook: docs/runbook.md#apierrors
+      - alert: ApiErrors
+        expr: slo:api_errors:ratio_6h > 6 * 0.005 and slo:api_errors:ratio_30m > 6 * 0.005
+        labels: { severity: ticket }
+        annotations:
+          summary: "API requests are failing: {{ $value | humanizePercentage }} over 6h"
+          runbook: docs/runbook.md#apierrors
+      - alert: ApiSlowFast
+        expr: slo:api_slow:ratio_1h > 14.4 * 0.05 and slo:api_slow:ratio_5m > 14.4 * 0.05
+        labels: { severity: page }
+        annotations:
+          summary: "API requests are slow: {{ $value | humanizePercentage }} over 1h"
+          runbook: docs/runbook.md#apislow
+      - alert: ApiSlow
+        expr: slo:api_slow:ratio_6h > 6 * 0.05 and slo:api_slow:ratio_30m > 6 * 0.05
+        labels: { severity: ticket }
+        annotations:
+          summary: "API requests are slow: {{ $value | humanizePercentage }} over 6h"
+          runbook: docs/runbook.md#apislow
+      - alert: ClipsSlowFast
+        expr: slo:clips_slow:ratio_1h > 14.4 * 0.05 and slo:clips_slow:ratio_5m > 14.4 * 0.05
+        labels: { severity: page }
+        annotations:
+          summary: "Clips take too long to be ready: {{ $value | humanizePercentage }} over 1h"
+          runbook: docs/runbook.md#clipsslow
+      - alert: ClipsSlow
+        expr: slo:clips_slow:ratio_6h > 6 * 0.05 and slo:clips_slow:ratio_30m > 6 * 0.05
+        labels: { severity: ticket }
+        annotations:
+          summary: "Clips take too long to be ready: {{ $value | humanizePercentage }} over 6h"
+          runbook: docs/runbook.md#clipsslow
+  # These point at causes, and at damage users have not noticed yet.
+  - name: causes
+    rules:
+      - alert: ServiceDown
+        expr: |
+          sum by (service) (up) == 0
+          or absent(up{service="api-gateway"}) or absent(up{service="clip-service"})
+          or absent(up{service="upload-service"}) or absent(up{service="feed-service"})
+          or absent(up{service="transcode-worker"})
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "No replica of {{ $labels.service }} answers"
+          runbook: docs/runbook.md#servicedown
+      - alert: OutboxStuck
+        expr: max by (service) (outbox_oldest_pending_seconds) > 60
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.service }} has not published an event for {{ $value | humanizeDuration }}"
+          runbook: docs/runbook.md#outboxstuck
+      - alert: QueueBacklog
+        expr: max(transcode_oldest_waiting_seconds) > 300
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "A clip has waited {{ $value | humanizeDuration }} for a worker"
+          runbook: docs/runbook.md#queuebacklog
+      - alert: DeadLetters
+        expr: |
+          sum(increase(kafka_dead_letters_total[15m])) > 0
+          or sum(increase(transcode_attempts_total{result="dead"}[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Work was given up on and moved to a dead-letter topic"
+          runbook: docs/runbook.md#deadletters
+      - alert: CircuitOpen
+        expr: sum by (service, method) (rate(circuit_breaker_rejected_total[1m])) > 0
+        for: 1m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.service }} has stopped calling {{ $labels.method }}"
+          runbook: docs/runbook.md#circuitopen
+      - alert: RateLimiterBypassed
+        expr: sum(rate(rate_limiter_errors_total[1m])) > 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Requests are not being rate limited, because Redis does not answer"
+          runbook: docs/runbook.md#ratelimiterbypassed

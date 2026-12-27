@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transcode-worker
+spec:
+  # No replica count: the autoscaler below sets it.
+  selector:
+    matchLabels: { app: transcode-worker }
+  template:
+    metadata:
+      labels: { app: transcode-worker }
+    spec:
+      automountServiceAccountToken: false
+      # Longer than the worker's own SHUTDOWN_TIMEOUT, so running jobs can finish.
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: transcode-worker
+          image: clipforge/transcode-worker
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: clipforge } }]
+          env:
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: clipforge, key: transcode-database-url } } }
+            - { name: AWS_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: clipforge, key: s3-access-key } } }
+            - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: clipforge, key: s3-secret-key } } }
+            - { name: WORKER_CONCURRENCY, value: "2" }
+          ports: [{ name: health, containerPort: 8081 }, { name: metrics, containerPort: 9100 }]
+          startupProbe: { httpGet: { path: /healthz, port: 8081 }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8081 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8081 }, periodSeconds: 10 }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          resources:
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 2Gi } } # renditions, until they are uploaded
+---
+# KEDA turns this into a HorizontalPodAutoscaler fed by the length of the queue.
+# CPU would be a poor signal: two jobs keep a worker busy whether two or two
+# hundred more are waiting.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: transcode-worker
+spec:
+  scaleTargetRef: { name: transcode-worker }
+  minReplicaCount: 1
+  maxReplicaCount: 5
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown: { stabilizationWindowSeconds: 60 }
+  triggers:
+    - type: postgresql
+      metadata:
+        # Running jobs count too. Otherwise, starting the last waiting jobs would
+        # look like having nothing to do.
+        query: SELECT count(*) FROM jobs WHERE state = 'running' OR (state = 'queued' AND run_at <= now())
+        targetQueryValue: "2" # jobs per worker; keep equal to WORKER_CONCURRENCY
+      authenticationRef: { name: transcode-queue }
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: transcode-queue
+spec:
+  secretTargetRef:
+    - { parameter: connection, name: clipforge, key: transcode-database-url }

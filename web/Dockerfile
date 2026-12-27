@@ -7,5 +7,7 @@ COPY . .
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Its startup script turns the template into conf.d/default.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 GATEWAY_URL=http://api-gateway:8080
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html

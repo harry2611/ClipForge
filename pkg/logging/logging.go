@@ -1,4 +1,4 @@
-// Package logging configures structured JSON logs that carry the request ID.
+// Package logging configures structured JSON logs that carry the request and trace IDs.
 package logging
 
 import (
@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,6 +21,9 @@ type handler struct{ slog.Handler }
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	if id := reqid.From(ctx); id != "" {
 		r.AddAttrs(slog.String("request_id", id))
+	}
+	if s := trace.SpanContextFromContext(ctx); s.IsSampled() {
+		r.AddAttrs(slog.String("trace_id", s.TraceID().String()))
 	}
 	return h.Handler.Handle(ctx, r)
 }

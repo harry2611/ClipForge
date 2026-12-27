@@ -39,4 +39,5 @@ type Outbox struct {
 	Payload     []byte
 	CreatedAt   time.Time
 	PublishedAt *time.Time
+	Traceparent string
 }

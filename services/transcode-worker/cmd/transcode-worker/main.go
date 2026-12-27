@@ -12,12 +12,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/harry2611/clipforge/pkg/config"
 	"github.com/harry2611/clipforge/pkg/kafka"
 	"github.com/harry2611/clipforge/pkg/logging"
 	"github.com/harry2611/clipforge/pkg/outbox"
 	"github.com/harry2611/clipforge/pkg/pg"
 	"github.com/harry2611/clipforge/pkg/s3x"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/transcode-worker/internal/jobs"
 	"github.com/harry2611/clipforge/services/transcode-worker/internal/runner"
 	"github.com/harry2611/clipforge/services/transcode-worker/internal/transcode"
@@ -36,6 +39,7 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	var cfg config.Loader
+	metricsAddr := cfg.String("METRICS_ADDR", ":9100")
 	dbURL := cfg.Required("DATABASE_URL")
 	brokers := cfg.Required("KAFKA_BROKERS")
 	createTopics := cfg.Bool("KAFKA_CREATE_TOPICS", false)
@@ -50,6 +54,12 @@ func run(log *slog.Logger) error {
 	if err := cfg.Err(); err != nil {
 		return err
 	}
+	stopTelemetry, err := telemetry.Start(ctx, "transcode-worker", metricsAddr, log)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
+
 	host, err := os.Hostname()
 	if err != nil {
 		return err
@@ -63,6 +73,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	prometheus.MustRegister(outbox.NewGauges(pool), jobs.NewGauges(pool))
 	s3Client, err := s3x.NewClient(ctx, endpoint)
 	if err != nil {
 		return err

@@ -4,17 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/health"
-	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
@@ -24,7 +21,7 @@ import (
 	"github.com/harry2611/clipforge/pkg/logging"
 	"github.com/harry2611/clipforge/pkg/outbox"
 	"github.com/harry2611/clipforge/pkg/pg"
-	"github.com/harry2611/clipforge/pkg/reqid"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/clip-service/internal/clip"
 	"github.com/harry2611/clipforge/services/clip-service/internal/store"
 )
@@ -42,6 +39,7 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	var cfg config.Loader
+	metricsAddr := cfg.String("METRICS_ADDR", ":9100")
 	dbURL := cfg.Required("DATABASE_URL")
 	addr := cfg.String("GRPC_ADDR", ":9090")
 	uploadAddr := cfg.String("UPLOAD_SERVICE_ADDR", "localhost:9091")
@@ -52,6 +50,11 @@ func run(log *slog.Logger) error {
 	if err := cfg.Err(); err != nil {
 		return err
 	}
+	stopTelemetry, err := telemetry.Start(ctx, "clip-service", metricsAddr, log)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 
 	if err := pg.Migrate(ctx, dbURL, store.Migrations); err != nil {
 		return err
@@ -61,9 +64,9 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	prometheus.MustRegister(outbox.NewGauges(pool))
 
-	uploadConn, err := grpc.NewClient(uploadAddr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithChainUnaryInterceptor(reqid.UnaryClient, grpcx.UnaryTimeout(rpcTimeout, nil)))
+	uploadConn, err := grpcx.Dial(uploadAddr, rpcTimeout, nil)
 	if err != nil {
 		return fmt.Errorf("upload-service client: %w", err)
 	}
@@ -93,28 +96,5 @@ func run(log *slog.Logger) error {
 	defer bg.Wait() // before the clients and pool close
 	defer stop()
 
-	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(reqid.UnaryServer, logging.UnaryServer(log)))
-	clipv1.RegisterClipServiceServer(srv, clips)
-	hs := health.NewServer()
-	healthv1.RegisterHealthServer(srv, hs)
-
-	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("listen: %w", err)
-	}
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.Serve(lis) }()
-	log.Info("listening", "addr", addr)
-
-	select {
-	case err := <-serveErr:
-		return err
-	case <-ctx.Done():
-	}
-	log.Info("shutting down")
-	hs.Shutdown()
-	force := time.AfterFunc(grace, srv.Stop)
-	defer force.Stop()
-	srv.GracefulStop()
-	return nil
+	return grpcx.Serve(ctx, log, addr, grace, func(s *grpc.Server) { clipv1.RegisterClipServiceServer(s, clips) })
 }

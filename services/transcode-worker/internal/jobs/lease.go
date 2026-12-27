@@ -15,6 +15,7 @@ import (
 	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
 	"github.com/harry2611/clipforge/pkg/outbox"
 	"github.com/harry2611/clipforge/pkg/pg"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 )
 
 // genericReason is what users see for failures that are not their file's fault.
@@ -42,8 +43,8 @@ func (s *Store) Claim(ctx context.Context) (*Job, error) {
 				ORDER BY coalesce(lease_until, run_at)
 				LIMIT 1
 				FOR UPDATE SKIP LOCKED)
-			RETURNING clip_id, attempt, request`,
-			s.WorkerID, s.LeaseFor, s.MaxAttempts).Scan(&j.ClipID, &j.Attempt, &request)
+			RETURNING clip_id, attempt, request, traceparent`,
+			s.WorkerID, s.LeaseFor, s.MaxAttempts).Scan(&j.ClipID, &j.Attempt, &request, &j.Traceparent)
 		if pg.IsNoRows(err) {
 			return nil
 		}
@@ -53,7 +54,7 @@ func (s *Store) Claim(ctx context.Context) (*Job, error) {
 		if err := proto.Unmarshal(request, j.Request); err != nil {
 			return fmt.Errorf("stored request for clip %s: %w", j.ClipID, err)
 		}
-		if err := announce(ctx, tx, j.ClipID, j.Attempt, clipv1.ClipStatus_CLIP_STATUS_PROCESSING, "", ""); err != nil {
+		if err := announce(telemetry.WithTraceparent(ctx, j.Traceparent), tx, j.ClipID, j.Attempt, clipv1.ClipStatus_CLIP_STATUS_PROCESSING, "", ""); err != nil {
 			return err
 		}
 		claimed = &j
@@ -87,18 +88,24 @@ func (s *Store) Heartbeat(ctx context.Context, j *Job) error {
 
 // Complete finishes the job and announces READY, or returns ErrLeaseLost.
 func (s *Store) Complete(ctx context.Context, j *Job, outputPrefix string) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+	var took float64
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
 			UPDATE jobs SET state = 'done', lease_until = NULL, output_prefix = $3, finished_at = now()
-			WHERE clip_id = $1 AND attempt = $2 AND state = 'running'`, j.ClipID, j.Attempt, outputPrefix)
+			WHERE clip_id = $1 AND attempt = $2 AND state = 'running'
+			RETURNING extract(epoch FROM now() - created_at)::float8`, j.ClipID, j.Attempt, outputPrefix).Scan(&took)
+		if pg.IsNoRows(err) {
+			return ErrLeaseLost
+		}
 		if err != nil {
 			return fmt.Errorf("complete job: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrLeaseLost
-		}
 		return announce(ctx, tx, j.ClipID, j.Attempt, clipv1.ClipStatus_CLIP_STATUS_READY, outputPrefix, "")
 	})
+	if err == nil {
+		readySeconds.Observe(took)
+	}
+	return count("done", err)
 }
 
 // Fail queues the job to run again after a backoff. If cause is a
@@ -116,16 +123,16 @@ func (s *Store) Fail(ctx context.Context, j *Job, cause error) error {
 			return fmt.Errorf("requeue job: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return ErrLeaseLost
+			err = ErrLeaseLost
 		}
-		return nil
+		return count("retry", err)
 	}
 
-	reason := genericReason // the cause may hold internal details, so it stays in last_error
+	result, reason := "dead", genericReason // the cause may hold internal details, so it stays in last_error
 	if isPermanent {
-		reason = permanent.Reason
+		result, reason = "rejected", permanent.Reason // the file is at fault, not us
 	}
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return count(result, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var request []byte
 		err := tx.QueryRow(ctx, `
 			UPDATE jobs SET state = 'dead', lease_until = NULL, last_error = $3, finished_at = now()
@@ -138,7 +145,7 @@ func (s *Store) Fail(ctx context.Context, j *Job, cause error) error {
 			return fmt.Errorf("fail job: %w", err)
 		}
 		return announceDead(ctx, tx, j.ClipID, j.Attempt, request, reason)
-	})
+	}))
 }
 
 // FailExhausted makes dead every job whose lease expired on its last attempt,
@@ -146,9 +153,10 @@ func (s *Store) Fail(ctx context.Context, j *Job, cause error) error {
 // would stay "running" forever.
 func (s *Store) FailExhausted(ctx context.Context) (int, error) {
 	type job struct {
-		ClipID  uuid.UUID
-		Attempt int
-		Request []byte
+		ClipID      uuid.UUID
+		Attempt     int
+		Request     []byte
+		Traceparent string
 	}
 	var dead []job
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
@@ -156,7 +164,7 @@ func (s *Store) FailExhausted(ctx context.Context) (int, error) {
 			UPDATE jobs
 			SET state = 'dead', lease_until = NULL, last_error = 'lease expired on the last attempt', finished_at = now()
 			WHERE state = 'running' AND lease_until < now() AND attempt >= $1
-			RETURNING clip_id, attempt, request`, s.MaxAttempts)
+			RETURNING clip_id, attempt, request, traceparent`, s.MaxAttempts)
 		if err != nil {
 			return err
 		}
@@ -164,7 +172,7 @@ func (s *Store) FailExhausted(ctx context.Context) (int, error) {
 			return err
 		}
 		for _, j := range dead {
-			if err := announceDead(ctx, tx, j.ClipID, j.Attempt, j.Request, genericReason); err != nil {
+			if err := announceDead(telemetry.WithTraceparent(ctx, j.Traceparent), tx, j.ClipID, j.Attempt, j.Request, genericReason); err != nil {
 				return err
 			}
 		}
@@ -173,7 +181,19 @@ func (s *Store) FailExhausted(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("fail exhausted jobs: %w", err)
 	}
+	attempts.WithLabelValues("dead").Add(float64(len(dead)))
 	return len(dead), nil
+}
+
+// count records how an attempt ended, if the outcome was saved.
+func count(result string, err error) error {
+	switch {
+	case err == nil:
+		attempts.WithLabelValues(result).Inc()
+	case errors.Is(err, ErrLeaseLost):
+		attempts.WithLabelValues("lease_lost").Inc()
+	}
+	return err
 }
 
 func announce(ctx context.Context, tx pgx.Tx, clipID uuid.UUID, attempt int, st clipv1.ClipStatus, outputPrefix, reason string) error {

@@ -1,0 +1,5 @@
+# Kustomize adds a hash to the Secret's name, so that pods restart when it
+# changes. This tells it that KEDA refers to that name as well.
+nameReference:
+  - kind: Secret
+    fieldSpecs: [{ kind: TriggerAuthentication, path: spec/secretTargetRef/name }]

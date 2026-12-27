@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clip-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: clip-service }
+  template:
+    metadata:
+      labels: { app: clip-service }
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: clip-service } }
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: clip-service
+          image: clipforge/clip-service
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: clipforge } }]
+          env:
+            - { name: UPLOAD_SERVICE_ADDR, value: "upload-service:9090" }
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: clipforge, key: clips-database-url } } }
+          ports: [{ name: grpc, containerPort: 9090 }, { name: metrics, containerPort: 9100 }]
+          # Allows time for migrations.
+          startupProbe: { grpc: { port: 9090 }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { grpc: { port: 9090 }, periodSeconds: 5 }
+          livenessProbe: { grpc: { port: 9090 }, periodSeconds: 10 }
+          # Traffic keeps arriving until every proxy knows this pod is leaving.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clip-service
+spec:
+  # Headless: gRPC keeps connections open, so a virtual address would send
+  # everything to one replica. Clients balance over the real addresses.
+  clusterIP: None
+  selector: { app: clip-service }
+  ports: [{ name: grpc, port: 9090 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: clip-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: clip-service }

@@ -9,12 +9,18 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -22,6 +28,7 @@ import (
 	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/reqid"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/live"
 )
@@ -29,6 +36,19 @@ import (
 const (
 	maxBody        = 64 << 10
 	requestTimeout = 10 * time.Second
+)
+
+var (
+	httpSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "http_request_duration_seconds", Help: "Time to answer API requests.",
+		Buckets: []float64{.005, .01, .025, .05, .1, .2, .3, .5, 1, 2.5, 5, 10},
+	}, []string{"method", "route", "code"})
+	openStreams = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "live_streams_open", Help: "Browsers connected to /v1/events.",
+	})
+	limiterErrors = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "rate_limiter_errors_total", Help: "Requests let through because the limiter could not be asked.",
+	})
 )
 
 type API struct {
@@ -118,6 +138,12 @@ func (a *API) observe(next http.Handler) http.Handler {
 		id := reqid.Ensure(r.Header.Get(reqid.Header))
 		r = r.WithContext(reqid.With(r.Context(), id))
 		w.Header().Set(reqid.Header, id)
+		traced := strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/v1/events"
+		var span trace.Span
+		if traced { // a new trace: what outsiders send in traceparent is not trusted
+			ctx, s := telemetry.Span(r.Context(), r.Method, trace.WithSpanKind(trace.SpanKindServer), trace.WithNewRoot())
+			r, span = r.WithContext(ctx), s
+		}
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		defer func() {
 			if p := recover(); p != nil {
@@ -129,12 +155,35 @@ func (a *API) observe(next http.Handler) http.Handler {
 					writeError(ww, r, http.StatusInternalServerError, "internal", "internal error")
 				}
 			}
-			// Log the route pattern, not the path, to keep cardinality low.
-			a.Log.InfoContext(r.Context(), "http", "method", r.Method, "route", chi.RouteContext(r.Context()).RoutePattern(),
-				"status", ww.Status(), "duration_ms", time.Since(start).Milliseconds())
+			// The route pattern, not the path, to keep cardinality low.
+			route, took := chi.RouteContext(r.Context()).RoutePattern(), time.Since(start)
+			a.Log.InfoContext(r.Context(), "http", "method", r.Method, "route", route,
+				"status", ww.Status(), "duration_ms", took.Milliseconds())
+			if !traced {
+				return // probes and long streams would distort the figures
+			}
+			if route == "" || strings.HasSuffix(route, "*") {
+				route = "unmatched"
+			}
+			httpSeconds.WithLabelValues(knownMethod(r.Method), route, strconv.Itoa(ww.Status())).Observe(took.Seconds())
+			span.SetName(r.Method + " " + route)
+			span.SetAttributes(attribute.String("request.id", id), attribute.Int("http.response.status_code", ww.Status()))
+			if ww.Status() >= 500 {
+				span.SetStatus(otelcodes.Error, "")
+			}
+			span.End()
 		}()
 		next.ServeHTTP(ww, r)
 	})
+}
+
+// knownMethod keeps made-up methods from creating new time series.
+func knownMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete:
+		return m
+	}
+	return "other"
 }
 
 func limitRequest(next http.Handler) http.Handler {

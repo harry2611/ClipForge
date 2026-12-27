@@ -1,0 +1,14 @@
+# The app itself. An overlay must provide a ConfigMap and a Secret, both named
+# clipforge; see ../kind for the keys. KEDA must be installed in the cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clipforge
+resources:
+  - namespace.yaml
+  - network.yaml
+  - api-gateway.yaml
+  - clip-service.yaml
+  - feed-service.yaml
+  - transcode-worker.yaml
+  - upload-service.yaml
+  - web.yaml

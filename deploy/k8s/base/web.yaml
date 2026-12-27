@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: web } }
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: web
+          image: clipforge/web
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: clipforge } }]
+          env:
+            - { name: GATEWAY_URL, value: "http://api-gateway.clipforge.svc.cluster.local:8080" }
+          ports: [{ name: http, containerPort: 8080 }]
+          startupProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 10 }
+          # Traffic keeps arriving until every proxy knows this pod is leaving.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/conf.d } # filled in from a template at startup
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - { name: conf, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: { app: web }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: web }

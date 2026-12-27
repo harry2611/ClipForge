@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/protobuf/proto"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/pkg/testpg"
 )
 
@@ -252,5 +254,54 @@ func TestLeases(t *testing.T) {
 			t.Fatalf("got %d, %v", n, err)
 		}
 		last(t, clipv1.ClipStatus_CLIP_STATUS_FAILED, 1)
+	})
+
+	t.Run("the trace of the request is kept", func(t *testing.T) {
+		add(t)
+		const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+		id := uuid.New()
+		p, err := proto.Marshal(&eventsv1.ClipRequested{ClipId: id.String(), SourceKey: "s", EndMs: 5000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "TRUNCATE jobs"); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Add(telemetry.WithTraceparent(ctx, parent), p); err != nil {
+			t.Fatal(err)
+		}
+		j := claim(t, a)
+		var event string
+		if err := pool.QueryRow(ctx, "SELECT traceparent FROM outbox").Scan(&event); err != nil {
+			t.Fatal(err)
+		}
+		if j.Traceparent != parent || event != parent {
+			t.Fatalf("job has %q and event has %q", j.Traceparent, event)
+		}
+	})
+
+	t.Run("gauges", func(t *testing.T) {
+		add(t)
+		check := func(name string, want float64) {
+			t.Helper()
+			reg := prometheus.NewPedanticRegistry()
+			reg.MustRegister(NewGauges(pool))
+			families, err := reg.Gather()
+			if err != nil || len(families) != 3 {
+				t.Fatalf("got %d metrics, %v", len(families), err)
+			}
+			for _, f := range families {
+				if got := f.GetMetric()[0].GetGauge().GetValue(); f.GetName() == name && got != want {
+					t.Errorf("%s is %v, want %v", name, got, want)
+				}
+			}
+		}
+		check("transcode_jobs_waiting", 1)
+		claim(t, a)
+		check("transcode_jobs_waiting", 0)
+		check("transcode_jobs_running", 1)
+		time.Sleep(lease + 100*time.Millisecond) // the worker died
+		check("transcode_jobs_waiting", 1)
+		check("transcode_jobs_running", 0)
 	})
 }

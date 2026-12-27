@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"sync"
@@ -13,9 +12,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/health"
-	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
@@ -23,7 +19,7 @@ import (
 	"github.com/harry2611/clipforge/pkg/grpcx"
 	"github.com/harry2611/clipforge/pkg/kafka"
 	"github.com/harry2611/clipforge/pkg/logging"
-	"github.com/harry2611/clipforge/pkg/reqid"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/feed-service/internal/feed"
 )
 
@@ -40,6 +36,7 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	var cfg config.Loader
+	metricsAddr := cfg.String("METRICS_ADDR", ":9100")
 	redisURL := cfg.Required("REDIS_URL")
 	brokers := cfg.Required("KAFKA_BROKERS")
 	createTopics := cfg.Bool("KAFKA_CREATE_TOPICS", false)
@@ -51,6 +48,11 @@ func run(log *slog.Logger) error {
 	if err := cfg.Err(); err != nil {
 		return err
 	}
+	stopTelemetry, err := telemetry.Start(ctx, "feed-service", metricsAddr, log)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
@@ -81,8 +83,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer views.Close()
-	conn, err := grpc.NewClient(clipAddr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithChainUnaryInterceptor(reqid.UnaryClient, grpcx.UnaryTimeout(rpcTimeout, nil)))
+	conn, err := grpcx.Dial(clipAddr, rpcTimeout, nil)
 	if err != nil {
 		return fmt.Errorf("clip-service client: %w", err)
 	}
@@ -99,27 +100,5 @@ func run(log *slog.Logger) error {
 	defer bg.Wait() // before the clients close
 	defer stop()
 
-	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(reqid.UnaryServer, logging.UnaryServer(log)))
-	feedv1.RegisterFeedServiceServer(srv, feeds)
-	hs := health.NewServer()
-	healthv1.RegisterHealthServer(srv, hs)
-	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("listen: %w", err)
-	}
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.Serve(lis) }()
-	log.Info("listening", "addr", addr)
-
-	select {
-	case err := <-serveErr:
-		return err
-	case <-ctx.Done():
-	}
-	log.Info("shutting down")
-	hs.Shutdown()
-	force := time.AfterFunc(grace, srv.Stop)
-	defer force.Stop()
-	srv.GracefulStop()
-	return nil
+	return grpcx.Serve(ctx, log, addr, grace, func(s *grpc.Server) { feedv1.RegisterFeedServiceServer(s, feeds) })
 }

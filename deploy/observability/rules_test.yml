@@ -1,0 +1,89 @@
+# Run with: make check-config
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: 10% of requests fail
+    interval: 1m
+    input_series:
+      - { series: 'http_request_duration_seconds_count{route="/v1/me",code="200"}', values: 0+90x120 }
+      - { series: 'http_request_duration_seconds_count{route="/v1/me",code="500"}', values: 0+10x120 }
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ApiErrorsFast
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "API requests are failing: 10% over 1h"
+              runbook: docs/runbook.md#apierrors
+  - name: 0.4% fail, which is within the objective
+    interval: 1m
+    input_series:
+      - { series: 'http_request_duration_seconds_count{route="/v1/me",code="200"}', values: 0+996x500 }
+      - { series: 'http_request_duration_seconds_count{route="/v1/me",code="500"}', values: 0+4x500 }
+    alert_rule_test:
+      - { eval_time: 8h, alertname: ApiErrorsFast, exp_alerts: [] }
+      - { eval_time: 8h, alertname: ApiErrors, exp_alerts: [] }
+  - name: no failures and no traffic both keep quiet
+    interval: 1m
+    input_series:
+      - { series: 'http_request_duration_seconds_count{route="/v1/me",code="200"}', values: 0+10x60 10x60 }
+    promql_expr_test:
+      - { expr: 'slo:api_errors:ratio_5m', eval_time: 30m, exp_samples: [{ labels: 'slo:api_errors:ratio_5m', value: 0 }] }
+    alert_rule_test:
+      - { eval_time: 2h, alertname: ApiErrorsFast, exp_alerts: [] }
+  - name: slow upload completion does not count
+    interval: 1m
+    input_series:
+      - { series: 'http_request_duration_seconds_bucket{route="/v1/uploads/{id}/complete",le="0.3"}', values: 0x120 }
+      - { series: 'http_request_duration_seconds_count{route="/v1/uploads/{id}/complete"}', values: 0+10x120 }
+      - { series: 'http_request_duration_seconds_bucket{route="/v1/me",le="0.3"}', values: 0+10x120 }
+      - { series: 'http_request_duration_seconds_count{route="/v1/me"}', values: 0+10x120 }
+    promql_expr_test:
+      - { expr: 'slo:api_slow:ratio_1h', eval_time: 90m, exp_samples: [{ labels: 'slo:api_slow:ratio_1h', value: 0 }] }
+  - name: the first dead letter is noticed
+    interval: 1m
+    input_series:
+      - { series: 'transcode_attempts_total{result="dead"}', values: 0x10 1x10 }
+      - { series: 'transcode_attempts_total{result="rejected"}', values: 0+5x20 }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: DeadLetters, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: DeadLetters
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: Work was given up on and moved to a dead-letter topic
+              runbook: docs/runbook.md#deadletters
+  - name: one of two services stops
+    interval: 1m
+    input_series:
+      - { series: 'up{service="api-gateway"}', values: 1x10 }
+      - { series: 'up{service="upload-service"}', values: 1x10 }
+      - { series: 'up{service="feed-service"}', values: 1x10 }
+      - { series: 'up{service="clip-service",instance="a"}', values: 1x3 0x7 }
+      - { series: 'up{service="clip-service",instance="b"}', values: 1x3 stale }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: page, service: clip-service }
+            exp_annotations:
+              summary: No replica of clip-service answers
+              runbook: docs/runbook.md#servicedown
+          - exp_labels: { severity: page, service: transcode-worker } # DNS knows no replica at all
+            exp_annotations:
+              summary: No replica of transcode-worker answers
+              runbook: docs/runbook.md#servicedown
+  - name: every clip is slow, with the label as Prometheus 3 stores it
+    interval: 1m
+    input_series:
+      - { series: 'transcode_ready_seconds_bucket{le="60.0"}', values: 0x120 }
+      - { series: 'transcode_ready_seconds_count', values: 0+1x120 }
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ClipsSlowFast
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Clips take too long to be ready: 100% over 1h"
+              runbook: docs/runbook.md#clipsslow

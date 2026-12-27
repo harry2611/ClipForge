@@ -11,12 +11,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"google.golang.org/protobuf/proto"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
 	"github.com/harry2611/clipforge/pkg/kafka"
 	"github.com/harry2611/clipforge/pkg/outbox"
+	"github.com/harry2611/clipforge/pkg/pg"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 )
 
 //go:embed migrations/*.sql
@@ -30,6 +34,37 @@ var Migrations = func() fs.FS {
 	}
 	return sub
 }()
+
+var (
+	attempts = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "transcode_attempts_total", Help: "Finished attempts by result.",
+	}, []string{"result"})
+	readySeconds = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name: "transcode_ready_seconds", Help: "Time from queueing a clip to its being ready, including waits and retries.",
+		Buckets: []float64{2, 5, 10, 20, 30, 60, 120, 300, 600, 1800},
+	})
+)
+
+func init() {
+	// Start at zero: Prometheus cannot see an increase in a series it has
+	// never seen, so an alert would miss the first one.
+	for _, r := range []string{"done", "retry", "rejected", "dead", "lease_lost"} {
+		attempts.WithLabelValues(r)
+	}
+}
+
+// NewGauges reports the state of the queue. A job counts as waiting once it may
+// run, so jobs in backoff are left out and jobs of dead workers are included.
+func NewGauges(pool *pgxpool.Pool) *pg.Gauges {
+	return pg.NewGauges(pool, `
+		SELECT count(*) FILTER (WHERE due <= now())::float8,
+		       count(*) FILTER (WHERE state = 'running' AND due > now())::float8,
+		       greatest(extract(epoch FROM now() - min(due)), 0)::float8
+		FROM (SELECT state, coalesce(lease_until, run_at) AS due FROM jobs WHERE state IN ('queued', 'running')) j`,
+		[2]string{"transcode_jobs_waiting", "Jobs that could run now but are not running."},
+		[2]string{"transcode_jobs_running", "Jobs held under a valid lease."},
+		[2]string{"transcode_oldest_waiting_seconds", "How long the job at the front of the queue has waited."})
+}
 
 // ErrLeaseLost means another worker owns the job now, or it already ended. The
 // caller must stop working on it and throw its output away.
@@ -49,6 +84,8 @@ type Job struct {
 	ClipID  uuid.UUID
 	Attempt int
 	Request *eventsv1.ClipRequested
+	// Traceparent links the work to the request that asked for it.
+	Traceparent string
 }
 
 type Store struct {
@@ -70,7 +107,8 @@ func (s *Store) Add(ctx context.Context, payload []byte) error {
 	if err != nil || r.GetSourceKey() == "" || r.GetStartMs() < 0 || r.GetEndMs() <= r.GetStartMs() {
 		return fmt.Errorf("%w: invalid request for clip %q", kafka.ErrPoison, r.GetClipId())
 	}
-	_, err = s.Pool.Exec(ctx, `INSERT INTO jobs (clip_id, request) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, payload)
+	_, err = s.Pool.Exec(ctx, `INSERT INTO jobs (clip_id, request, traceparent) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		id, payload, telemetry.Traceparent(ctx))
 	if err != nil {
 		return fmt.Errorf("add job: %w", err)
 	}

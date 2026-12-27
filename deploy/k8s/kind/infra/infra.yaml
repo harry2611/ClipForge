@@ -1,0 +1,121 @@
+# Throwaway databases for kind: one replica each, and the data goes with the pod.
+# A real deployment uses managed services instead.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clipforge-infra
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env: [{ name: POSTGRES_PASSWORD, value: dev }]
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 3, timeoutSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 128Mi } }
+          volumeMounts: [{ name: init, mountPath: /docker-entrypoint-initdb.d }]
+      volumes: [{ name: init, configMap: { name: postgres-init } }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          readinessProbe: { exec: { command: [redis-cli, ping] }, periodSeconds: 3, timeoutSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 32Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redpanda
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: redpanda } }
+  template:
+    metadata: { labels: { app: redpanda } }
+    spec:
+      containers:
+        - name: redpanda
+          image: redpandadata/redpanda:v26.3.2
+          args:
+            - redpanda
+            - start
+            - --mode=dev-container
+            - --smp=1
+            - --memory=512M
+            - --kafka-addr=0.0.0.0:9092
+            - --advertise-kafka-addr=redpanda.clipforge-infra:9092
+          readinessProbe: { exec: { command: [rpk, cluster, health, --exit-when-healthy] }, periodSeconds: 3, timeoutSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 700Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redpanda
+spec:
+  publishNotReadyAddresses: true
+  selector: { app: redpanda }
+  ports: [{ port: 9092 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      containers:
+        - name: minio
+          image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+          args: [server, /data]
+          env:
+            - { name: MINIO_ROOT_USER, value: dev }
+            - { name: MINIO_ROOT_PASSWORD, value: devsecret123 }
+          readinessProbe: { httpGet: { path: /minio/health/ready, port: 9000 }, periodSeconds: 3, timeoutSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 256Mi } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+spec:
+  type: NodePort
+  selector: { app: minio }
+  ports: [{ port: 9000, nodePort: 30900 }]

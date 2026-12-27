@@ -13,6 +13,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/harry2611/clipforge/pkg/pg"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 )
 
 // relayLock is the advisory lock that a working relay holds. Advisory locks are
@@ -24,6 +27,8 @@ type Event struct {
 	Topic   string
 	Key     string // events with the same key must stay in order
 	Payload []byte
+	// Traceparent links the consumer's spans to the change. Enqueue sets it.
+	Traceparent string
 }
 
 // Publisher sends events to the broker. It returns nil only once every event
@@ -35,12 +40,22 @@ type Publisher interface {
 // Enqueue stores e as part of tx. It takes a transaction rather than a pool so
 // that the event commits or rolls back together with the change it describes.
 func Enqueue(ctx context.Context, tx pgx.Tx, e Event) error {
-	_, err := tx.Exec(ctx, `INSERT INTO outbox (id, topic, key, payload) VALUES ($1, $2, $3, $4)`,
-		e.ID, e.Topic, e.Key, e.Payload)
+	_, err := tx.Exec(ctx, `INSERT INTO outbox (id, topic, key, payload, traceparent) VALUES ($1, $2, $3, $4, $5)`,
+		e.ID, e.Topic, e.Key, e.Payload, telemetry.Traceparent(ctx))
 	if err != nil {
 		return fmt.Errorf("enqueue event: %w", err)
 	}
 	return nil
+}
+
+// NewGauges reports events that are waiting to be published. If the oldest keeps
+// getting older, the relay or the broker is in trouble.
+func NewGauges(pool *pgxpool.Pool) *pg.Gauges {
+	return pg.NewGauges(pool, `
+		SELECT count(*)::float8, coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8
+		FROM outbox WHERE published_at IS NULL`,
+		[2]string{"outbox_pending", "Events waiting to be published."},
+		[2]string{"outbox_oldest_pending_seconds", "Age of the oldest event waiting to be published."})
 }
 
 type Relay struct {
@@ -98,7 +113,7 @@ func (r *Relay) RunOnce(ctx context.Context) (int, error) {
 // single connection and cannot run another query while rows are open.
 func (r *Relay) pending(ctx context.Context, tx pgx.Tx) (seqs []int64, events []Event, err error) {
 	rows, err := tx.Query(ctx, `
-		SELECT seq, id, topic, key, payload FROM outbox
+		SELECT seq, id, topic, key, payload, traceparent FROM outbox
 		WHERE published_at IS NULL ORDER BY seq LIMIT $1`, r.BatchSize)
 	if err != nil {
 		return nil, nil, err
@@ -107,7 +122,7 @@ func (r *Relay) pending(ctx context.Context, tx pgx.Tx) (seqs []int64, events []
 	for rows.Next() {
 		var seq int64
 		var e Event
-		if err := rows.Scan(&seq, &e.ID, &e.Topic, &e.Key, &e.Payload); err != nil {
+		if err := rows.Scan(&seq, &e.ID, &e.Topic, &e.Key, &e.Payload, &e.Traceparent); err != nil {
 			return nil, nil, err
 		}
 		seqs, events = append(seqs, seq), append(events, e)

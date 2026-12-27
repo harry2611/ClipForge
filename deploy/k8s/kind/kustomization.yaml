@@ -1,0 +1,42 @@
+# The app on a local kind cluster. Every credential here is a throwaway.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clipforge
+resources: [../base]
+configurations: [names.yaml]
+images:
+  - { name: clipforge/api-gateway, newName: clipforge-api-gateway, newTag: latest }
+  - { name: clipforge/clip-service, newName: clipforge-clip-service, newTag: latest }
+  - { name: clipforge/feed-service, newName: clipforge-feed-service, newTag: latest }
+  - { name: clipforge/transcode-worker, newName: clipforge-transcode-worker, newTag: latest }
+  - { name: clipforge/upload-service, newName: clipforge-upload-service, newTag: latest }
+  - { name: clipforge/web, newName: clipforge-web, newTag: latest }
+configMapGenerator:
+  - name: clipforge
+    literals:
+      - KAFKA_BROKERS=redpanda.clipforge-infra:9092
+      - KAFKA_CREATE_TOPICS=true
+      - S3_BUCKET=media
+      - S3_ENDPOINT=http://minio.clipforge-infra:9000
+      - S3_PUBLIC_ENDPOINT=http://localhost:9000
+      - S3_CREATE_BUCKET=true
+      - AWS_REGION=us-east-1
+      - MEDIA_BASE_URL=http://localhost:9000/media
+      - SECURE_COOKIE=false
+secretGenerator:
+  - name: clipforge
+    literals:
+      - gateway-database-url=postgres://postgres:dev@postgres.clipforge-infra.svc.cluster.local:5432/gateway?sslmode=disable
+      - clips-database-url=postgres://postgres:dev@postgres.clipforge-infra.svc.cluster.local:5432/clips?sslmode=disable
+      - uploads-database-url=postgres://postgres:dev@postgres.clipforge-infra.svc.cluster.local:5432/uploads?sslmode=disable
+      - transcode-database-url=postgres://postgres:dev@postgres.clipforge-infra.svc.cluster.local:5432/transcode?sslmode=disable
+      - feed-redis-url=redis://redis.clipforge-infra:6379/0
+      - gateway-redis-url=redis://redis.clipforge-infra:6379/1
+      - jwt-secret=local-development-secret-do-not-deploy
+      - s3-access-key=dev
+      - s3-secret-key=devsecret123
+patches:
+  - target: { kind: Service, name: web }
+    patch: |
+      - { op: add, path: /spec/type, value: NodePort }
+      - { op: add, path: /spec/ports/0/nodePort, value: 30300 }

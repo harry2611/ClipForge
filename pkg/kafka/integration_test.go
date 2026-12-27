@@ -15,6 +15,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/redpanda"
 
 	"github.com/harry2611/clipforge/pkg/outbox"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 )
 
 func TestPublishAndConsume(t *testing.T) {
@@ -45,6 +46,8 @@ func TestPublishAndConsume(t *testing.T) {
 		events = append(events, outbox.Event{ID: uuid.New(), Topic: "t", Key: "same", Payload: fmt.Append(nil, i)})
 	}
 	events[5].Payload = []byte("poison")
+	const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+	events[19].Traceparent = parent
 	if err := (Publisher{producer}).Publish(ctx, events); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +62,13 @@ func TestPublishAndConsume(t *testing.T) {
 		defer cl.Close()
 		cctx, stop := context.WithCancel(ctx)
 		defer stop()
-		Consume(cctx, cl, slog.New(slog.DiscardHandler), func(_ context.Context, v []byte) error { return handle(stop, string(v)) })
+		Consume(cctx, cl, slog.New(slog.DiscardHandler), func(ctx context.Context, v []byte) error {
+			// With tracing off, a span is the same as its parent.
+			if tp := telemetry.Traceparent(ctx); string(v) == "19" && tp != parent {
+				t.Errorf("trace not continued: %q", tp)
+			}
+			return handle(stop, string(v))
+		})
 	}
 
 	// A member that dies before finishing its batch commits nothing.

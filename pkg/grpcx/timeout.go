@@ -1,4 +1,3 @@
-// Package grpcx holds gRPC client helpers.
 package grpcx
 
 import (

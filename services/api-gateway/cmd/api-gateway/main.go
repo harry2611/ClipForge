@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
 	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
@@ -27,7 +25,7 @@ import (
 	"github.com/harry2611/clipforge/pkg/logging"
 	"github.com/harry2611/clipforge/pkg/pg"
 	"github.com/harry2611/clipforge/pkg/ratelimit"
-	"github.com/harry2611/clipforge/pkg/reqid"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/api"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/live"
@@ -51,6 +49,7 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	var cfg config.Loader
+	metricsAddr := cfg.String("METRICS_ADDR", ":9100")
 	dbURL := cfg.Required("DATABASE_URL")
 	secret := cfg.Required("JWT_SECRET")
 	addr := cfg.String("HTTP_ADDR", ":8080")
@@ -69,6 +68,12 @@ func run(log *slog.Logger) error {
 	if err := cfg.Err(); err != nil {
 		return err
 	}
+	stopTelemetry, err := telemetry.Start(ctx, "api-gateway", metricsAddr, log)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
+
 	signer, err := auth.NewSigner(secret, accessTTL)
 	if err != nil {
 		return err
@@ -94,26 +99,21 @@ func run(log *slog.Logger) error {
 	rdb := redis.NewClient(redisOpts) // connects on first use; the limiter copes if it cannot
 	defer rdb.Close()                 //nolint:errcheck // process is exiting
 
-	// Plaintext gRPC is acceptable only on the private service network.
-	opts := []grpc.DialOption{
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithChainUnaryInterceptor(reqid.UnaryClient, grpcx.UnaryTimeout(rpcTimeout, map[string]time.Duration{
-			// Storage may take seconds to join the parts of a large file.
-			uploadv1.UploadService_CompleteUpload_FullMethodName: completeTimeout,
-		})),
-	}
-	clipConn, err := grpc.NewClient(clipAddr, opts...)
+	clipConn, err := grpcx.Dial(clipAddr, rpcTimeout, nil)
 	if err != nil {
 		return fmt.Errorf("clip-service client: %w", err)
 	}
 	defer clipConn.Close() //nolint:errcheck // process is exiting
-	uploadConn, err := grpc.NewClient(uploadAddr, opts...)
+	uploadConn, err := grpcx.Dial(uploadAddr, rpcTimeout, map[string]time.Duration{
+		// Storage may take seconds to join the parts of a large file.
+		uploadv1.UploadService_CompleteUpload_FullMethodName: completeTimeout,
+	})
 	if err != nil {
 		return fmt.Errorf("upload-service client: %w", err)
 	}
 	defer uploadConn.Close() //nolint:errcheck // process is exiting
 
-	feedConn, err := grpc.NewClient(feedAddr, opts...)
+	feedConn, err := grpcx.Dial(feedAddr, rpcTimeout, nil)
 	if err != nil {
 		return fmt.Errorf("feed-service client: %w", err)
 	}
@@ -135,7 +135,9 @@ func run(log *slog.Logger) error {
 
 	a := &api.API{
 		Auth: authSvc, Clips: clipv1.NewClipServiceClient(clipConn), Uploads: uploadv1.NewUploadServiceClient(uploadConn),
-		Ready: pool.Ping, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
+		// Not a database check: only sign-in needs Postgres. If an outage there
+		// made every replica unready, the feed would go down with it.
+		Ready: func(context.Context) error { return ctx.Err() }, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
 		Feed: feedv1.NewFeedServiceClient(feedConn), Limiter: &ratelimit.Limiter{Redis: rdb},
 		ViewerKey: viewerKey[:], ClientIPHeader: clientIPHeader,
 		Live: hub, Closing: ctx.Done(),

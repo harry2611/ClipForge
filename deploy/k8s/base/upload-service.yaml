@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: upload-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: upload-service }
+  template:
+    metadata:
+      labels: { app: upload-service }
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: upload-service } }
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: upload-service
+          image: clipforge/upload-service
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: clipforge } }]
+          env:
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: clipforge, key: uploads-database-url } } }
+            - { name: AWS_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: clipforge, key: s3-access-key } } }
+            - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: clipforge, key: s3-secret-key } } }
+          ports: [{ name: grpc, containerPort: 9090 }, { name: metrics, containerPort: 9100 }]
+          # Allows time for migrations.
+          startupProbe: { grpc: { port: 9090 }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { grpc: { port: 9090 }, periodSeconds: 5 }
+          livenessProbe: { grpc: { port: 9090 }, periodSeconds: 10 }
+          # Traffic keeps arriving until every proxy knows this pod is leaving.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: upload-service
+spec:
+  # Headless: gRPC keeps connections open, so a virtual address would send
+  # everything to one replica. Clients balance over the real addresses.
+  clusterIP: None
+  selector: { app: upload-service }
+  ports: [{ name: grpc, port: 9090 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: upload-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: upload-service }

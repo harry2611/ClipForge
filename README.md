@@ -1,5 +1,7 @@
 # ClipForge
 
+[![CI](https://github.com/harry2611/ClipForge/actions/workflows/ci.yml/badge.svg)](https://github.com/harry2611/ClipForge/actions/workflows/ci.yml)
+
 Upload a video, drag a selection on a timeline, and share the clip. ClipForge is
 a video-on-demand platform inspired by Twitch Clips, built as five Go services
 and a React app.
@@ -11,7 +13,7 @@ agreement, and ranking a feed that changes with every view.
 ![The clip editor, with a filmstrip and yellow trim handles](docs/images/editor.jpg)
 ![The feed of new clips](docs/images/feed.jpg)
 
-**Status:** phases 1 to 5 of 7 are done, and everything described here works
+**Status:** phases 1 to 6 of 7 are done, and everything described here works
 locally. See the [roadmap](#roadmap) for what is missing.
 
 - [Highlights](#highlights)
@@ -20,6 +22,8 @@ locally. See the [roadmap](#roadmap) for what is missing.
 - [How a clip is made](#how-a-clip-is-made)
 - [What happens when things fail](#what-happens-when-things-fail)
 - [How the feed works](#how-the-feed-works)
+- [Monitoring](#monitoring)
+- [Kubernetes](#kubernetes)
 - [API](#api)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -45,6 +49,11 @@ locally. See the [roadmap](#roadmap) for what is missing.
   ([limiter](docs/adr/0006-redis-token-bucket.md)).
 - **Live status.** A clip turns from "Rendering" to "Ready" on screen by itself
   ([live updates](docs/adr/0008-live-updates-with-sse.md)).
+- **One trace per clip**, from the click through two event queues and the job queue
+  to the feed ([observability](docs/adr/0011-metrics-traces-and-slos.md)).
+- **Workers that scale with the queue.** On Kubernetes, a burst of clips adds
+  workers within seconds
+  ([autoscaling](docs/adr/0010-scale-workers-on-queue-length.md)).
 
 ## Quick start
 
@@ -63,6 +72,9 @@ seconds. The first build takes a few minutes.
 |---|---|
 | <http://localhost:3000> | The app |
 | <http://localhost:8080> | The API |
+| <http://localhost:3001> | Grafana dashboard |
+| <http://localhost:16686> | Traces, in Jaeger |
+| <http://localhost:9090> | Prometheus, with its alerts |
 | <http://localhost:9001> | MinIO console (`dev` / `devsecret123`) |
 | `localhost:5433` | Postgres (`postgres` / `dev`) |
 | `localhost:19092` | Kafka |
@@ -119,7 +131,8 @@ Each topic has a dead-letter topic with `.dlq` added to its name. Redpanda stand
 in for Kafka locally, and MinIO for S3.
 
 **Built with:** Go, chi, pgx, sqlc, franz-go, go-redis, gRPC, Postgres, Redis,
-ffmpeg, React, TypeScript, TanStack Query, Tailwind and hls.js.
+ffmpeg, Prometheus, Grafana, OpenTelemetry, Kubernetes, React, TypeScript,
+TanStack Query, Tailwind and hls.js.
 
 ## How a clip is made
 
@@ -177,6 +190,7 @@ twice, but it is published once.
 | The browser loses its connection mid-upload | Parts are retried with growing waits. After a reload, choosing the same file continues the upload. |
 | A user clicks "Create clip" twice, or retries after a timeout | The idempotency key returns the first clip again. |
 | A service dies after saving, before publishing | The event is in the outbox and is sent after the restart. |
+| A service is slow or down | Calls time out after two seconds. If most calls to a method fail, a [circuit breaker](docs/adr/0009-circuit-breaker-per-method.md) answers 503 at once and tries again every five seconds. Methods that work are not affected. |
 | Kafka is down | Changes are still saved. Events wait in the outbox. Views are refused, and may be sent again. |
 | A worker is killed mid-transcode | Its lease runs out after 30 seconds and another worker starts over. |
 | A stalled worker wakes up after losing its job | Every claim has an attempt number. Its old one matches nothing, so it cannot publish, and it deletes its files. |
@@ -209,6 +223,54 @@ from putting an old copy back just after a change.
 
 **Counting.** A viewer counts once per clip per hour, after three seconds of
 playback. Viewers are stored as keyed hashes, not as addresses.
+
+## Monitoring
+
+![The Grafana dashboard, with objectives, API traffic and the job queue](docs/images/dashboard.png)
+
+Every service reports metrics to Prometheus and traces to Jaeger, and writes JSON
+logs that carry the request and trace IDs. The dashboard starts with the three
+objectives:
+
+| Objective, over 30 days | Goal |
+|---|---|
+| API requests that succeed | 99.5% |
+| API requests answered within 300 ms, except completing an upload | 95% |
+| Clips ready within a minute, including waits and retries | 95% |
+
+These are goals, not measurements. Alerts fire when failures would use up the
+month's allowance too fast. Others watch for trouble that users do not see yet,
+such as events that are not being published. Each one has a section in the
+[runbook](docs/runbook.md). Prometheus shows the alerts, but nothing sends them
+anywhere yet.
+
+One clip as a trace. The gaps are time spent waiting in queues:
+
+![A trace of one clip through all five services](docs/images/trace.png)
+
+## Kubernetes
+
+The [manifests](deploy/k8s) run on a local [kind](https://kind.sigs.k8s.io)
+cluster, in place of the Compose stack:
+
+```sh
+make down      # both use ports 3000 and 9000; your data is kept
+make kind-up   # needs kind and kubectl; keeps to its own kubeconfig
+make kind-down # deletes the cluster and its data
+```
+
+- **Scaling:** KEDA sets the number of workers, from one to five, by the number of
+  running and waiting jobs. A worker that is removed finishes its jobs first.
+- **Updates without downtime:** two replicas of everything else, readiness probes,
+  and a pause before shutdown while traffic moves away.
+- **Isolation:** containers run without root or a writable disk. Network policies
+  allow only the calls in the diagram above.
+- **Load balancing:** gRPC keeps connections open, so clients spread calls over the
+  replicas themselves.
+
+The databases in the kind setup are throwaway. For a real cluster, write an overlay
+like [this one](deploy/k8s/kind) that points to managed services. The monitoring
+stack is part of the Compose setup only.
 
 ## API
 
@@ -274,6 +336,8 @@ malformed. `docker-compose.yml` has a working set.
 | `MAX_ATTEMPTS` | worker | `5` | |
 | `JOB_TIMEOUT` | worker | `10m` | |
 | `JANITOR_INTERVAL` | upload | `5m` | how often abandoned uploads are cleaned up |
+| `METRICS_ADDR` | all | `:9100` | metrics and profiling; keep it private |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | all | none | where to send traces; other `OTEL_*` variables work too |
 | `SHUTDOWN_TIMEOUT` | all | `15s`, worker `90s` | time to finish running work |
 
 `S3_CREATE_BUCKET` and `KAFKA_CREATE_TOPICS` create what is missing at startup.
@@ -292,10 +356,14 @@ You need Go 1.27, Node 22, pnpm, ffmpeg and golangci-lint. Changing `.proto` or
 | `make smoke` | the API from sign-up to playback, against the running stack |
 | `make e2e` | the same journey in Chrome, including a paused upload |
 | `make lint` | Go lint |
+| `make check-config` | alert rules and their tests, monitoring and CI config |
 | `make tools gen` | regenerate gRPC and SQL code |
 
 For work on the frontend, run `make up`, then `pnpm dev` in `web/`. It serves the
 app on port 5173 and passes API calls to the running stack.
+
+CI runs all of these on every push and pull request. It also checks that the
+generated code is up to date, and runs the smoke test on a Kubernetes cluster.
 
 Integration tests start throwaway containers, so they need Docker but not the
 running stack. The tests aim at what is easy to get wrong: 16 workers racing for
@@ -304,9 +372,9 @@ a cache write that races with a change.
 
 ```
 proto/      gRPC and event contracts     gen/     code generated from them
-pkg/        packages shared by services  deploy/  Dockerfiles, database setup
-services/   one Go module per service    docs/    decision records
-web/        the React app                scripts/ smoke test
+pkg/        packages shared by services  deploy/  Dockerfiles, Kubernetes, monitoring
+services/   one Go module per service    docs/    decision records, runbook
+web/        the React app                scripts/ smoke test, kind
 ```
 
 ### Decisions
@@ -321,6 +389,9 @@ Each record says what was chosen, what was not, and what it costs.
 6. [Token bucket in Redis](docs/adr/0006-redis-token-bucket.md)
 7. [Feed ranking and cache](docs/adr/0007-feed-ranking-and-cache.md)
 8. [Live updates with SSE](docs/adr/0008-live-updates-with-sse.md)
+9. [A circuit breaker for each method](docs/adr/0009-circuit-breaker-per-method.md)
+10. [Scale workers on queue length](docs/adr/0010-scale-workers-on-queue-length.md)
+11. [Metrics, traces and SLOs](docs/adr/0011-metrics-traces-and-slos.md)
 
 ## Security
 
@@ -335,7 +406,7 @@ Each record says what was chosen, what was not, and what it costs.
 - Source videos are private. Finished clips can be read by anyone with the link.
 
 Calls between services are not encrypted or authenticated, so the services must
-run on a private network. The credentials in this repository are for local use
+run on a private network. On Kubernetes, network policies decide who may call whom. The credentials in this repository are for local use
 only.
 
 ## Known limits
@@ -345,6 +416,7 @@ only.
 - An attempt that crashes can leave unused files in storage. Nothing removes them
   yet, nor the files of deleted clips.
 - Redis holds the only copy of view totals.
+- Published events and idempotency keys are kept forever, so their tables grow.
 - There is no page listing past uploads. "Cut another clip" on a clip leads back
   to its video.
 - Some MOV and MKV files cannot be previewed by browsers. They can still be
@@ -357,7 +429,7 @@ only.
 - [x] **3. Processing:** Kafka, leases, transcoding to HLS
 - [x] **4. Feed:** ranking, cache, rate limits
 - [x] **5. Frontend:** upload, editor, dashboard, feed, playback
-- [ ] **6. Operations:** tracing, metrics, dashboards with SLOs, circuit breaker,
+- [x] **6. Operations:** tracing, metrics, dashboards with SLOs, circuit breaker,
   CI, Kubernetes, runbook
 - [ ] **7. Proof:** load and chaos tests, with measured latency, throughput and
   recovery time

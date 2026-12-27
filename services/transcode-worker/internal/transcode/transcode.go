@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/transcode-worker/internal/jobs"
 )
 
@@ -86,14 +87,20 @@ func (t *Transcoder) Work(ctx context.Context, j *jobs.Job) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // temporary files
-	if err := src.hls(ctx, dir, start, end-start, info.audio); err != nil {
+	encodeCtx, span := telemetry.Span(ctx, "encode")
+	err = src.hls(encodeCtx, dir, start, end-start, info.audio)
+	span.End()
+	if err != nil {
 		return "", err
 	}
 	if _, err := run(ctx, "", "ffmpeg", "-nostdin", "-v", "error", "-i", filepath.Join(dir, "720p", "index.m3u8"),
 		"-frames:v", "1", "-q:v", "4", filepath.Join(dir, "poster.jpg")); err != nil {
 		return "", fmt.Errorf("poster: %w", err)
 	}
-	if err := t.upload(ctx, dir, prefix(j)); err != nil {
+	uploadCtx, span := telemetry.Span(ctx, "upload")
+	err = t.upload(uploadCtx, dir, prefix(j))
+	span.End()
+	if err != nil {
 		return "", fmt.Errorf("upload clip: %w", err)
 	}
 	return prefix(j), nil

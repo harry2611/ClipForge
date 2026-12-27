@@ -26,6 +26,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cancel()
+	openStreams.Inc()
+	defer openStreams.Dec()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")

@@ -1,0 +1,8 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: clipforge
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { listenAddress: 127.0.0.1, hostPort: 3000, containerPort: 30300 } # the app
+      - { listenAddress: 127.0.0.1, hostPort: 9000, containerPort: 30900 } # storage, for uploads and playback

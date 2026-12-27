@@ -1,0 +1,75 @@
+# gRPC between services has no authentication of its own, so the network decides
+# who may call what. Everything not allowed here is refused.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+spec:
+  podSelector: { matchLabels: { app: web } }
+  ingress:
+    - ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-gateway
+spec:
+  podSelector: { matchLabels: { app: api-gateway } }
+  ingress:
+    - ports: [{ port: 8080 }]
+      from:
+        - podSelector: { matchLabels: { app: web } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clip-service
+spec:
+  podSelector: { matchLabels: { app: clip-service } }
+  ingress:
+    - ports: [{ port: 9090 }]
+      from:
+        - podSelector: { matchLabels: { app: api-gateway } }
+        - podSelector: { matchLabels: { app: feed-service } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: upload-service
+spec:
+  podSelector: { matchLabels: { app: upload-service } }
+  ingress:
+    - ports: [{ port: 9090 }]
+      from:
+        - podSelector: { matchLabels: { app: api-gateway } }
+        - podSelector: { matchLabels: { app: clip-service } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: feed-service
+spec:
+  podSelector: { matchLabels: { app: feed-service } }
+  ingress:
+    - ports: [{ port: 9090 }]
+      from:
+        - podSelector: { matchLabels: { app: api-gateway } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metrics
+spec:
+  podSelector: {}
+  ingress:
+    - ports: [{ port: 9100 }]
+      from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }

@@ -41,6 +41,7 @@ func (a *API) limit(p ratelimit.Policy) func(http.Handler) http.Handler {
 			cancel()
 			if err != nil {
 				if r.Context().Err() == nil {
+					limiterErrors.Inc()
 					a.Log.WarnContext(r.Context(), "rate limiter unavailable, allowing request", "error", err)
 				}
 				next.ServeHTTP(w, r)

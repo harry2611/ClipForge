@@ -11,6 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/harry2611/clipforge/pkg/telemetry"
 	"github.com/harry2611/clipforge/services/transcode-worker/internal/jobs"
 )
 
@@ -101,9 +106,12 @@ func (r *Runner) reap(ctx context.Context) {
 }
 
 func (r *Runner) handle(parent context.Context, j *jobs.Job, claimed time.Time) {
+	parent, span := telemetry.Span(telemetry.WithTraceparent(parent, j.Traceparent), "transcode",
+		trace.WithAttributes(attribute.String("clip.id", j.ClipID.String()), attribute.Int("attempt", j.Attempt)))
+	defer span.End()
 	log := r.Log.With("clip_id", j.ClipID, "attempt", j.Attempt)
 	start := time.Now()
-	log.Info("job started")
+	log.InfoContext(parent, "job started")
 
 	// The heartbeat outlives the work, so the lease also covers reporting.
 	ctx, cancel := context.WithCancelCause(parent)
@@ -120,6 +128,10 @@ func (r *Runner) handle(parent context.Context, j *jobs.Job, claimed time.Time) 
 	if cause := context.Cause(ctx); err != nil && cause != nil {
 		err = cause // more useful than "signal: killed"
 	}
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "attempt failed")
+	}
 	if !errors.Is(err, jobs.ErrLeaseLost) {
 		workErr := err
 		err = r.report(hbCtx, func(ctx context.Context) error {
@@ -130,23 +142,23 @@ func (r *Runner) handle(parent context.Context, j *jobs.Job, claimed time.Time) 
 		})
 		if err == nil {
 			if workErr != nil {
-				log.Warn("job failed", "error", workErr, "duration_ms", time.Since(start).Milliseconds())
+				log.WarnContext(parent, "job failed", "error", workErr, "duration_ms", time.Since(start).Milliseconds())
 			} else {
-				log.Info("job done", "duration_ms", time.Since(start).Milliseconds())
+				log.InfoContext(parent, "job done", "duration_ms", time.Since(start).Milliseconds())
 			}
 			return
 		}
 	}
 	if !errors.Is(err, jobs.ErrLeaseLost) {
 		// We cannot tell whether the report was saved, so the output must stay.
-		log.Error("could not report result; the lease will expire", "error", err)
+		log.ErrorContext(parent, "could not report result; the lease will expire", "error", err)
 		return
 	}
-	log.Warn("lease lost; discarding output")
+	log.WarnContext(parent, "lease lost; discarding output")
 	dctx, dcancel := context.WithTimeout(hbCtx, 30*time.Second)
 	defer dcancel()
 	if err := r.Worker.Discard(dctx, j); err != nil {
-		log.Warn("discard output", "error", err)
+		log.WarnContext(parent, "discard output", "error", err)
 	}
 }
 

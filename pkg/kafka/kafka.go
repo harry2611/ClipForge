@@ -9,11 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/harry2611/clipforge/pkg/outbox"
+	"github.com/harry2611/clipforge/pkg/telemetry"
 )
 
 const (
@@ -25,6 +30,24 @@ const (
 
 	deliveryTimeout = 10 * time.Second
 	partitions      = 6
+	traceHeader     = "traceparent"
+)
+
+var (
+	handleSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "kafka_handle_duration_seconds", Help: "Time to handle a record, including retries.",
+		Buckets: prometheus.ExponentialBuckets(.001, 4, 8),
+	}, []string{"topic"})
+	delaySeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "kafka_delay_seconds", Help: "Age of a record when handling starts.",
+		Buckets: prometheus.ExponentialBuckets(.005, 4, 9),
+	}, []string{"topic"})
+	failures = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "kafka_handle_failures_total", Help: "Failed attempts to handle a record.",
+	}, []string{"topic"})
+	deadLetters = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "kafka_dead_letters_total", Help: "Records moved to the dead-letter topic.",
+	}, []string{"topic"})
 )
 
 // ErrPoison marks a record that can never be handled. Consume moves such
@@ -46,6 +69,9 @@ func NewClient(brokers string, opts ...kgo.Opt) (*kgo.Client, error) {
 }
 
 func NewConsumer(brokers, group string, topics ...string) (*kgo.Client, error) {
+	for _, t := range topics {
+		deadLetters.WithLabelValues(t) // starts at zero, so that alerts see the first one
+	}
 	return NewClient(brokers, kgo.ConsumerGroup(group), kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		// Offsets are committed only after records are handled, and partitions
@@ -83,9 +109,13 @@ type Publisher struct{ Client *kgo.Client }
 func (p Publisher) Publish(ctx context.Context, events []outbox.Event) error {
 	records := make([]*kgo.Record, len(events))
 	for i, e := range events {
+		tp := e.Traceparent
+		if tp == "" { // sent directly, not from an outbox
+			tp = telemetry.Traceparent(ctx)
+		}
 		records[i] = &kgo.Record{
 			Topic: e.Topic, Key: []byte(e.Key), Value: e.Payload, // the key picks the partition, which keeps order
-			Headers: []kgo.RecordHeader{{Key: "event-id", Value: []byte(e.ID.String())}},
+			Headers: []kgo.RecordHeader{{Key: "event-id", Value: []byte(e.ID.String())}, {Key: traceHeader, Value: []byte(tp)}},
 		}
 	}
 	return p.Client.ProduceSync(ctx, records...).FirstErr()
@@ -146,9 +176,26 @@ func Consume(ctx context.Context, cl *kgo.Client, log *slog.Logger, handle func(
 
 // process reports false if ctx ended before the record was dealt with.
 func process(ctx context.Context, cl *kgo.Client, log *slog.Logger, r *kgo.Record, handle func(context.Context, []byte) error) bool {
+	for _, h := range r.Headers {
+		if h.Key == traceHeader {
+			ctx = telemetry.WithTraceparent(ctx, string(h.Value))
+		}
+	}
+	ctx, span := telemetry.Span(ctx, "consume "+r.Topic, trace.WithSpanKind(trace.SpanKindConsumer))
+	defer span.End()
+	start := time.Now()
+	delaySeconds.WithLabelValues(r.Topic).Observe(start.Sub(r.Timestamp).Seconds())
+	defer func() { handleSeconds.WithLabelValues(r.Topic).Observe(time.Since(start).Seconds()) }()
+
 	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
 		err := handle(ctx, r.Value)
-		if errors.Is(err, ErrPoison) {
+		if err != nil {
+			failures.WithLabelValues(r.Topic).Inc()
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "handler failed")
+		}
+		poison := errors.Is(err, ErrPoison)
+		if poison {
 			log.ErrorContext(ctx, "moving record to dead-letter topic", "topic", r.Topic, "partition", r.Partition, "offset", r.Offset, "error", err)
 			err = cl.ProduceSync(ctx, &kgo.Record{
 				Topic: DeadLetter(r.Topic), Key: r.Key, Value: r.Value,
@@ -156,6 +203,9 @@ func process(ctx context.Context, cl *kgo.Client, log *slog.Logger, r *kgo.Recor
 			}).FirstErr()
 		}
 		if err == nil {
+			if poison {
+				deadLetters.WithLabelValues(r.Topic).Inc()
+			}
 			return true
 		}
 		if ctx.Err() != nil {
