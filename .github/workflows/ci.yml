@@ -89,6 +89,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: web
       - run: make e2e # uses the Chrome that comes with the runner
+      - run: make chaos ROUNDS=1
       - if: failure()
         run: docker compose logs --no-color --tail 200
       - if: failure()

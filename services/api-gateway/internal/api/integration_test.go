@@ -303,4 +303,15 @@ func TestGateway(t *testing.T) {
 		}
 		h.want(h.do("GET", "/readyz", ""), 200)
 	})
+
+	// Last, because nothing can use the database afterwards.
+	t.Run("the feed survives without Postgres", func(t *testing.T) {
+		pool.Close()
+		feed.items = []*feedv1.FeedItem{{Clip: &clipv1.Clip{Id: "c1", OwnerId: clips.created.OwnerId}, Views: 7}}
+		w := h.do("GET", "/v1/feed/trending", "")
+		h.want(w, 200)
+		if !strings.Contains(w.Body.String(), `"views":7`) {
+			t.Errorf("no clip in %s", w.Body)
+		}
+	})
 }

@@ -135,8 +135,8 @@ func run(log *slog.Logger) error {
 
 	a := &api.API{
 		Auth: authSvc, Clips: clipv1.NewClipServiceClient(clipConn), Uploads: uploadv1.NewUploadServiceClient(uploadConn),
-		// Not a database check: only sign-in needs Postgres. If an outage there
-		// made every replica unready, the feed would go down with it.
+		// Not a database check: the feed can do without the gateway's Postgres. If
+		// an outage there made every replica unready, the feed would go down too.
 		Ready: func(context.Context) error { return ctx.Err() }, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
 		Feed: feedv1.NewFeedServiceClient(feedConn), Limiter: &ratelimit.Limiter{Redis: rdb},
 		ViewerKey: viewerKey[:], ClientIPHeader: clientIPHeader,

@@ -1,17 +1,21 @@
 package api
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
 )
+
+const namesTimeout = 500 * time.Millisecond
 
 type feedItemJSON struct {
 	clipJSON
@@ -61,10 +65,12 @@ func (a *API) writeFeed(w http.ResponseWriter, r *http.Request, items []*feedv1.
 			owners = append(owners, id)
 		}
 	}
-	names, err := a.Auth.DisplayNames(r.Context(), owners)
+	// A feed without names is better than no feed, so Postgres may be down or slow.
+	ctx, cancel := context.WithTimeout(r.Context(), namesTimeout)
+	defer cancel()
+	names, err := a.Auth.DisplayNames(ctx, owners)
 	if err != nil {
-		a.fail(w, r, err)
-		return
+		a.Log.WarnContext(r.Context(), "showing feed without names", "error", err)
 	}
 	out := make([]feedItemJSON, 0, len(items))
 	for _, i := range items {

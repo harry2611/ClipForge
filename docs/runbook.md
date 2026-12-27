@@ -30,8 +30,7 @@ sql() { docker compose exec postgres psql -U postgres -d "$1" -c "$2"; }
 - One route only: look at the service behind it, and at its trace.
 - `503` everywhere: a service or its database is down. See [ServiceDown](#servicedown)
   and [CircuitOpen](#circuitopen).
-- Only sign-in fails: the gateway cannot reach Postgres. Other routes do not
-  need it.
+- Only sign-in fails, and feeds show no names: the gateway cannot reach Postgres.
 
 ## ApiSlow
 **More requests than allowed take over 300 ms.** Compare "Response time" with "RPC

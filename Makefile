@@ -1,7 +1,7 @@
 MODULES := gen pkg services/api-gateway services/clip-service services/upload-service services/transcode-worker services/feed-service
 PKGS    := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
-.PHONY: tools gen lint test test-integration test-web check-config e2e up down smoke kind-up kind-down
+.PHONY: tools gen lint test test-integration test-web check-config e2e up down smoke chaos bench kind-up kind-down
 
 tools: ## Install the protobuf generators into ./bin
 	GOBIN=$(CURDIR)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
@@ -46,6 +46,13 @@ down: ## Stop the stack, keeping its data
 
 smoke: ## End-to-end check against the running stack
 	./scripts/smoke.sh
+
+ROUNDS ?= 5
+chaos: ## Kill workers, Kafka and Postgres in the running stack, and check every clip
+	./test/chaos.py --rounds $(ROUNDS)
+
+bench: ## Load and chaos tests on a stack of their own; needs k6 and a quiet machine
+	./test/bench.sh
 
 kind-up: ## Run on a local Kubernetes cluster instead; needs kind and kubectl
 	./scripts/kind-up.sh

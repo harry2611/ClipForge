@@ -7,3 +7,4 @@ dist/
 test-results/
 playwright-report/
 /deploy/k8s/.kubeconfig
+__pycache__/

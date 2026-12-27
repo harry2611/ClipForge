@@ -1,0 +1,32 @@
+# Measures ClipForge on a clean machine. The numbers in the README come from here.
+# Start it from the Actions tab.
+name: Benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      steady: { description: Requests per second for the three steady runs, default: "500" }
+      rates: { description: Rates to climb through, default: "1000 1500 2000 2500 3000 4000" }
+      rounds: { description: Workers to kill, default: "5" }
+permissions: { contents: read }
+
+jobs:
+  benchmark:
+    strategy:
+      matrix: { part: [load, chaos] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+        with: { k6-version: 2.4.0 }
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+      - name: measure
+        env:
+          STEADY: ${{ inputs.steady }}
+          RATES: ${{ inputs.rates }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          set -o pipefail
+          { lscpu | grep -E '^(Model name|CPU\(s\))'; free -h | sed -n 2p; } | tee result.txt
+          ./test/bench.sh ${{ matrix.part }} | tee -a result.txt
+          { echo '```'; cat result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
