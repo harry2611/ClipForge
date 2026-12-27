@@ -80,6 +80,15 @@ func (s *Store) PresignPart(ctx context.Context, key, id string, number int32, s
 	return req.URL, nil
 }
 
+// PresignGet returns a URL that reads the object until ttl passes.
+func (s *Store) PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", err
+	}
+	return req.URL, nil
+}
+
 // Parts lists stored parts in order.
 func (s *Store) Parts(ctx context.Context, key, id string) ([]Part, error) {
 	var parts []Part

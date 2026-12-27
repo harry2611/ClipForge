@@ -91,6 +91,32 @@ func (p Publisher) Publish(ctx context.Context, events []outbox.Event) error {
 	return p.Client.ProduceSync(ctx, records...).FirstErr()
 }
 
+// NewTailer returns a client that reads every partition of topic from now on,
+// without a consumer group. Use it with Tail when each replica needs every event
+// and may miss those sent while it was down.
+func NewTailer(brokers, topic string) (*kgo.Client, error) {
+	return NewClient(brokers, kgo.ConsumeTopics(topic), kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()))
+}
+
+// Tail passes each record's value to handle until ctx is done. Failures are
+// logged and skipped.
+func Tail(ctx context.Context, cl *kgo.Client, log *slog.Logger, handle func(context.Context, []byte) error) {
+	for {
+		fetches := cl.PollFetches(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		fetches.EachError(func(topic string, partition int32, err error) {
+			log.WarnContext(ctx, "fetch", "topic", topic, "partition", partition, "error", err)
+		})
+		fetches.EachRecord(func(r *kgo.Record) {
+			if err := handle(ctx, r.Value); err != nil {
+				log.WarnContext(ctx, "skipping record", "topic", r.Topic, "offset", r.Offset, "error", err)
+			}
+		})
+	}
+}
+
 // Consume passes each record's value to handle until ctx is done. A failing
 // record is retried with backoff and holds up its partition, because skipping
 // it would lose it. Records may be delivered more than once.

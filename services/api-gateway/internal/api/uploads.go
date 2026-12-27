@@ -89,6 +89,16 @@ func (a *API) presignParts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"parts": parts})
 }
 
+func (a *API) uploadSource(w http.ResponseWriter, r *http.Request) {
+	resp, err := a.Uploads.PresignSource(r.Context(), &uploadv1.PresignSourceRequest{Id: chi.URLParam(r, "id"), OwnerId: userID(r)})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"url": resp.GetUrl()})
+}
+
 func (a *API) completeUpload(w http.ResponseWriter, r *http.Request) {
 	resp, err := a.Uploads.CompleteUpload(r.Context(), &uploadv1.CompleteUploadRequest{Id: chi.URLParam(r, "id"), OwnerId: userID(r)})
 	if err != nil {

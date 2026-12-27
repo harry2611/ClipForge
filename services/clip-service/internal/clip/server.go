@@ -316,11 +316,15 @@ var visibilities = map[clipv1.Visibility]string{
 	clipv1.Visibility_VISIBILITY_UNLISTED: "unlisted",
 }
 
+func protoStatus(s string) clipv1.ClipStatus {
+	return clipv1.ClipStatus(clipv1.ClipStatus_value["CLIP_STATUS_"+strings.ToUpper(s)])
+}
+
 func toProto(c store.Clip) *clipv1.Clip {
 	out := &clipv1.Clip{
 		Id: c.ID.String(), OwnerId: c.OwnerID.String(), VideoId: c.VideoID.String(),
 		Title: c.Title, StartMs: c.StartMs, EndMs: c.EndMs,
-		Status:     clipv1.ClipStatus(clipv1.ClipStatus_value["CLIP_STATUS_"+strings.ToUpper(c.Status)]),
+		Status:     protoStatus(c.Status),
 		Visibility: clipv1.Visibility(clipv1.Visibility_value["VISIBILITY_"+strings.ToUpper(c.Visibility)]),
 		CreatedAt:  timestamppb.New(c.CreatedAt), UpdatedAt: timestamppb.New(c.UpdatedAt),
 		OutputPrefix: c.OutputPrefix, FailureReason: c.FailureReason, Version: c.Version,

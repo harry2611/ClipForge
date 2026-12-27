@@ -34,6 +34,7 @@ const (
 	partSize       = 8 << 20
 	maxPresign     = 32
 	presignTTL     = 15 * time.Minute
+	sourceTTL      = 2 * time.Hour // long enough for an editing session
 	uploadLifetime = 24 * time.Hour
 	cleanupBatch   = 100
 )
@@ -138,6 +139,21 @@ func (s *Server) PresignParts(ctx context.Context, r *uploadv1.PresignPartsReque
 		resp.Parts = append(resp.Parts, &uploadv1.PresignedPart{PartNumber: n, Url: url, SizeBytes: size})
 	}
 	return resp, nil
+}
+
+func (s *Server) PresignSource(ctx context.Context, r *uploadv1.PresignSourceRequest) (*uploadv1.PresignSourceResponse, error) {
+	u, err := s.load(ctx, r.GetId(), r.GetOwnerId())
+	if err != nil {
+		return nil, err
+	}
+	if u.Status != "completed" {
+		return nil, status.Error(codes.FailedPrecondition, "upload has not finished")
+	}
+	url, err := s.blobs.PresignGet(ctx, u.StorageKey, sourceTTL)
+	if err != nil {
+		return nil, s.fail(ctx, "presign source", err)
+	}
+	return &uploadv1.PresignSourceResponse{Url: url}, nil
 }
 
 // CompleteUpload spans storage and Postgres, which share no transaction. Each

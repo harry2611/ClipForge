@@ -284,6 +284,8 @@ type ClipChanged struct {
 	// Whether feeds should show the clip: ready, public and not deleted.
 	Listed        bool                   `protobuf:"varint,3,opt,name=listed,proto3" json:"listed,omitempty"`
 	ReadyAt       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=ready_at,json=readyAt,proto3" json:"ready_at,omitempty"`
+	OwnerId       string                 `protobuf:"bytes,5,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	Status        v1.ClipStatus          `protobuf:"varint,6,opt,name=status,proto3,enum=clip.v1.ClipStatus" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -344,6 +346,20 @@ func (x *ClipChanged) GetReadyAt() *timestamppb.Timestamp {
 		return x.ReadyAt
 	}
 	return nil
+}
+
+func (x *ClipChanged) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+func (x *ClipChanged) GetStatus() v1.ClipStatus {
+	if x != nil {
+		return x.Status
+	}
+	return v1.ClipStatus(0)
 }
 
 // Topic "view.recorded", keyed by clip ID.
@@ -434,12 +450,14 @@ const file_events_v1_events_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\x0e2\x13.clip.v1.ClipStatusR\x06status\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\x03R\aversion\x12#\n" +
 	"\routput_prefix\x18\x04 \x01(\tR\foutputPrefix\x12%\n" +
-	"\x0efailure_reason\x18\x05 \x01(\tR\rfailureReason\"\x8f\x01\n" +
+	"\x0efailure_reason\x18\x05 \x01(\tR\rfailureReason\"\xd7\x01\n" +
 	"\vClipChanged\x12\x17\n" +
 	"\aclip_id\x18\x01 \x01(\tR\x06clipId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x16\n" +
 	"\x06listed\x18\x03 \x01(\bR\x06listed\x125\n" +
-	"\bready_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\areadyAt\"p\n" +
+	"\bready_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\areadyAt\x12\x19\n" +
+	"\bowner_id\x18\x05 \x01(\tR\aownerId\x12+\n" +
+	"\x06status\x18\x06 \x01(\x0e2\x13.clip.v1.ClipStatusR\x06status\"p\n" +
 	"\fViewRecorded\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\aclip_id\x18\x02 \x01(\tR\x06clipId\x127\n" +
@@ -473,12 +491,13 @@ var file_events_v1_events_proto_depIdxs = []int32{
 	5, // 0: events.v1.UploadCompleted.completed_at:type_name -> google.protobuf.Timestamp
 	6, // 1: events.v1.ClipStatusChanged.status:type_name -> clip.v1.ClipStatus
 	5, // 2: events.v1.ClipChanged.ready_at:type_name -> google.protobuf.Timestamp
-	5, // 3: events.v1.ViewRecorded.viewed_at:type_name -> google.protobuf.Timestamp
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	6, // 3: events.v1.ClipChanged.status:type_name -> clip.v1.ClipStatus
+	5, // 4: events.v1.ViewRecorded.viewed_at:type_name -> google.protobuf.Timestamp
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_events_v1_events_proto_init() }

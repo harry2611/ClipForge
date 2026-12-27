@@ -28,7 +28,7 @@ func (s *Server) change(ctx context.Context, update func(*store.Queries) (store.
 			return err
 		}
 		e := &eventsv1.ClipChanged{
-			ClipId: c.ID.String(), Version: c.Version,
+			ClipId: c.ID.String(), OwnerId: c.OwnerID.String(), Version: c.Version, Status: protoStatus(c.Status),
 			Listed: c.Status == "ready" && c.Visibility == "public" && c.DeletedAt == nil,
 		}
 		if c.ReadyAt != nil {

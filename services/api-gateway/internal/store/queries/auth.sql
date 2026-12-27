@@ -17,7 +17,8 @@ VALUES ($1, $2, $3, $4);
 SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE;
 
 -- name: MarkRefreshTokenUsed :exec
-UPDATE refresh_tokens SET used_at = now() WHERE token_hash = $1;
+-- Keeps the first use, so that repeats cannot stretch the grace period.
+UPDATE refresh_tokens SET used_at = coalesce(used_at, now()) WHERE token_hash = $1;
 
 -- name: RevokeFamily :exec
 UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL;

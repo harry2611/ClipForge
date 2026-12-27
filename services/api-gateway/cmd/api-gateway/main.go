@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,12 +23,14 @@ import (
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/config"
 	"github.com/harry2611/clipforge/pkg/grpcx"
+	"github.com/harry2611/clipforge/pkg/kafka"
 	"github.com/harry2611/clipforge/pkg/logging"
 	"github.com/harry2611/clipforge/pkg/pg"
 	"github.com/harry2611/clipforge/pkg/ratelimit"
 	"github.com/harry2611/clipforge/pkg/reqid"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/api"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
+	"github.com/harry2611/clipforge/services/api-gateway/internal/live"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/store"
 )
 
@@ -54,6 +57,7 @@ func run(log *slog.Logger) error {
 	clipAddr := cfg.String("CLIP_SERVICE_ADDR", "localhost:9090")
 	uploadAddr := cfg.String("UPLOAD_SERVICE_ADDR", "localhost:9091")
 	feedAddr := cfg.String("FEED_SERVICE_ADDR", "localhost:9092")
+	brokers := cfg.Required("KAFKA_BROKERS")
 	redisURL := cfg.Required("REDIS_URL")
 	clientIPHeader := cfg.String("CLIENT_IP_HEADER", "")
 	mediaURL := cfg.Required("MEDIA_BASE_URL")
@@ -115,6 +119,17 @@ func run(log *slog.Logger) error {
 	}
 	defer feedConn.Close() //nolint:errcheck // process is exiting
 
+	tailer, err := kafka.NewTailer(brokers, kafka.TopicClipChanged)
+	if err != nil {
+		return err
+	}
+	defer tailer.Close()
+	hub := live.NewHub()
+	var bg sync.WaitGroup
+	bg.Go(func() { kafka.Tail(ctx, tailer, log, hub.Apply) })
+	defer bg.Wait() // before the client closes
+	defer stop()
+
 	// Derived, so that the signing key itself has only one use.
 	viewerKey := sha256.Sum256([]byte("viewer-hash:" + secret))
 
@@ -123,6 +138,7 @@ func run(log *slog.Logger) error {
 		Ready: pool.Ping, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
 		Feed: feedv1.NewFeedServiceClient(feedConn), Limiter: &ratelimit.Limiter{Redis: rdb},
 		ViewerKey: viewerKey[:], ClientIPHeader: clientIPHeader,
+		Live: hub, Closing: ctx.Done(),
 	}
 	srv := &http.Server{
 		Addr: addr, Handler: a.Routes(),

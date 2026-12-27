@@ -13,6 +13,8 @@ service UploadService {
   rpc PresignParts(PresignPartsRequest) returns (PresignPartsResponse);
   // CompleteUpload is idempotent and safe to retry after a timeout.
   rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
+  // PresignSource returns a short-lived URL to watch a completed upload.
+  rpc PresignSource(PresignSourceRequest) returns (PresignSourceResponse);
   rpc AbortUpload(AbortUploadRequest) returns (AbortUploadResponse);
 }
 
@@ -81,6 +83,14 @@ message CompleteUploadRequest {
 }
 message CompleteUploadResponse {
   Upload upload = 1;
+}
+
+message PresignSourceRequest {
+  string id = 1;
+  string owner_id = 2;
+}
+message PresignSourceResponse {
+  string url = 1;
 }
 
 message AbortUploadRequest {

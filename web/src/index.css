@@ -1,0 +1,64 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import 'tailwindcss';
+
+:root {
+  --bg: #eceef1;
+  --panel: #ffffff;
+  --line: #d3d7de;
+  --ink: #14171d;
+  --muted: #59616e;
+  --rec: #d3222a;
+  --rec-ink: #ffffff;
+  --ok: #17703f;
+  --warn: #8a5a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171d;
+    --panel: #1e222a;
+    --line: #343a45;
+    --ink: #eef0f4;
+    --muted: #a0a8b6;
+    --rec: #e5484d;
+    --rec-ink: #14171d;
+    --ok: #5fcf90;
+    --warn: #f0b849;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-rec: var(--rec);
+  --color-rec-ink: var(--rec-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  /* The timeline is dark in both themes, like the footage it holds. */
+  --color-track: #0b0d11;
+  --color-handle: #ffc53d;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+h1 {
+  font-stretch: 112%;
+  text-wrap: balance;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

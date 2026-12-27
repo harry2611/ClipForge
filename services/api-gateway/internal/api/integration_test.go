@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -16,12 +17,15 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
 	feedv1 "github.com/harry2611/clipforge/gen/feed/v1"
 	"github.com/harry2611/clipforge/pkg/ratelimit"
 	"github.com/harry2611/clipforge/pkg/testpg"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
+	"github.com/harry2611/clipforge/services/api-gateway/internal/live"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/store"
 )
 
@@ -112,7 +116,8 @@ func TestGateway(t *testing.T) {
 	}
 	clips, feed := &fakeClips{}, &fakeFeed{}
 	limiter := &fakeLimiter{res: ratelimit.Result{Allowed: true}}
-	h := harness{t, (&API{Auth: svc, Clips: clips, Feed: feed, Limiter: limiter, ViewerKey: []byte("k"), Ready: pool.Ping, Log: slog.New(slog.DiscardHandler)}).Routes(), clips}
+	hub, closing := live.NewHub(), make(chan struct{})
+	h := harness{t, (&API{Live: hub, Closing: closing, Auth: svc, Clips: clips, Feed: feed, Limiter: limiter, ViewerKey: []byte("k"), Ready: pool.Ping, Log: slog.New(slog.DiscardHandler)}).Routes(), clips}
 
 	const creds = `{"email":"ana@example.com","password":"long enough pw"}`
 	w := h.do("POST", "/v1/auth/signup", `{"email":"Ana@Example.com","display_name":"Ana","password":"long enough pw"}`)
@@ -133,7 +138,14 @@ func TestGateway(t *testing.T) {
 		h.want(h.do("GET", "/v1/me", "", "Authorization", token), 200)
 	})
 
-	t.Run("refresh rotates and reuse revokes the family", func(t *testing.T) {
+	age := func(d time.Duration) { // makes every used token look older
+		t.Helper()
+		if _, err := pool.Exec(context.Background(), "UPDATE refresh_tokens SET used_at = used_at - $1::interval", d); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("refresh rotates, and late reuse revokes the family", func(t *testing.T) {
 		first := cookie(h.do("POST", "/v1/auth/login", creds))
 		w := h.do("POST", "/v1/auth/refresh", "", "Cookie", first)
 		h.want(w, 200)
@@ -141,29 +153,43 @@ func TestGateway(t *testing.T) {
 		if second == first {
 			t.Fatal("token was not rotated")
 		}
+		age(time.Minute)
 		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", first), 401)
 		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", second), 401)
 	})
 
-	t.Run("concurrent refresh succeeds once", func(t *testing.T) {
+	t.Run("a refresh whose answer was lost can be repeated, briefly", func(t *testing.T) {
+		c := cookie(h.do("POST", "/v1/auth/login", creds))
+		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", c), 200)
+		age(6 * time.Second)
+		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", c), 200)
+		age(6 * time.Second) // 12s after the first use: repeating did not extend it
+		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", c), 401)
+	})
+
+	t.Run("concurrent refreshes each get their own token", func(t *testing.T) {
 		c := cookie(h.do("POST", "/v1/auth/login", creds))
 		var wg sync.WaitGroup
-		got := make([]int, 10)
+		got := make([]*httptest.ResponseRecorder, 10)
 		for i := range got {
-			wg.Go(func() { got[i] = h.do("POST", "/v1/auth/refresh", "", "Cookie", c).Code })
+			wg.Go(func() { got[i] = h.do("POST", "/v1/auth/refresh", "", "Cookie", c) })
 		}
 		wg.Wait()
-		ok := 0
-		for _, code := range got {
-			if code == 200 {
-				ok++
-			} else if code != 401 {
-				t.Errorf("unexpected status %d", code)
-			}
+		seen := map[string]bool{}
+		for _, w := range got {
+			h.want(w, 200)
+			seen[cookie(w)] = true
 		}
-		if ok != 1 {
-			t.Fatalf("%d refreshes succeeded, want 1", ok)
+		if len(seen) != len(got) {
+			t.Fatalf("%d different tokens, want %d", len(seen), len(got))
 		}
+	})
+
+	t.Run("logout ends the session even within the grace period", func(t *testing.T) {
+		old := cookie(h.do("POST", "/v1/auth/login", creds))
+		w := h.do("POST", "/v1/auth/refresh", "", "Cookie", old)
+		h.want(h.do("POST", "/v1/auth/logout", "", "Cookie", cookie(w)), 204)
+		h.want(h.do("POST", "/v1/auth/refresh", "", "Cookie", old), 401)
 	})
 
 	t.Run("logout revokes", func(t *testing.T) {
@@ -213,6 +239,47 @@ func TestGateway(t *testing.T) {
 		h.want(h.do("POST", "/v1/auth/login", creds), 429)
 		h.want(h.do("GET", "/healthz", ""), 200)
 		limiter.res.Allowed = true
+	})
+
+	t.Run("events stream to the owner until shutdown", func(t *testing.T) {
+		srv := httptest.NewServer(h.h)
+		defer srv.Close()
+		req, err := http.NewRequest("GET", srv.URL+"/v1/events", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close() //nolint:errcheck // test
+		lines := bufio.NewScanner(resp.Body)
+		next := func() string {
+			for lines.Scan() {
+				if s, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+					return s
+				}
+			}
+			return "end"
+		}
+		if got := next(); resp.StatusCode != 200 || got != "{}" {
+			t.Fatalf("open: %d %s", resp.StatusCode, got)
+		}
+		b, err := proto.Marshal(&eventsv1.ClipChanged{ClipId: "c1", OwnerId: clips.created.OwnerId, Status: clipv1.ClipStatus_CLIP_STATUS_READY, Version: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hub.Apply(context.Background(), b); err != nil {
+			t.Fatal(err)
+		}
+		if got := next(); got != `{"clip_id":"c1","status":"ready","version":3}` {
+			t.Fatalf("update: %s", got)
+		}
+		close(closing)
+		if got := next(); got != "end" {
+			t.Fatalf("after shutdown: %s", got)
+		}
 	})
 
 	t.Run("downstream errors", func(t *testing.T) {

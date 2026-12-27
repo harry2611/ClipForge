@@ -23,6 +23,7 @@ const (
 	UploadService_GetUpload_FullMethodName      = "/upload.v1.UploadService/GetUpload"
 	UploadService_PresignParts_FullMethodName   = "/upload.v1.UploadService/PresignParts"
 	UploadService_CompleteUpload_FullMethodName = "/upload.v1.UploadService/CompleteUpload"
+	UploadService_PresignSource_FullMethodName  = "/upload.v1.UploadService/PresignSource"
 	UploadService_AbortUpload_FullMethodName    = "/upload.v1.UploadService/AbortUpload"
 )
 
@@ -39,6 +40,8 @@ type UploadServiceClient interface {
 	PresignParts(ctx context.Context, in *PresignPartsRequest, opts ...grpc.CallOption) (*PresignPartsResponse, error)
 	// CompleteUpload is idempotent and safe to retry after a timeout.
 	CompleteUpload(ctx context.Context, in *CompleteUploadRequest, opts ...grpc.CallOption) (*CompleteUploadResponse, error)
+	// PresignSource returns a short-lived URL to watch a completed upload.
+	PresignSource(ctx context.Context, in *PresignSourceRequest, opts ...grpc.CallOption) (*PresignSourceResponse, error)
 	AbortUpload(ctx context.Context, in *AbortUploadRequest, opts ...grpc.CallOption) (*AbortUploadResponse, error)
 }
 
@@ -90,6 +93,16 @@ func (c *uploadServiceClient) CompleteUpload(ctx context.Context, in *CompleteUp
 	return out, nil
 }
 
+func (c *uploadServiceClient) PresignSource(ctx context.Context, in *PresignSourceRequest, opts ...grpc.CallOption) (*PresignSourceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PresignSourceResponse)
+	err := c.cc.Invoke(ctx, UploadService_PresignSource_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *uploadServiceClient) AbortUpload(ctx context.Context, in *AbortUploadRequest, opts ...grpc.CallOption) (*AbortUploadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AbortUploadResponse)
@@ -113,6 +126,8 @@ type UploadServiceServer interface {
 	PresignParts(context.Context, *PresignPartsRequest) (*PresignPartsResponse, error)
 	// CompleteUpload is idempotent and safe to retry after a timeout.
 	CompleteUpload(context.Context, *CompleteUploadRequest) (*CompleteUploadResponse, error)
+	// PresignSource returns a short-lived URL to watch a completed upload.
+	PresignSource(context.Context, *PresignSourceRequest) (*PresignSourceResponse, error)
 	AbortUpload(context.Context, *AbortUploadRequest) (*AbortUploadResponse, error)
 	mustEmbedUnimplementedUploadServiceServer()
 }
@@ -135,6 +150,9 @@ func (UnimplementedUploadServiceServer) PresignParts(context.Context, *PresignPa
 }
 func (UnimplementedUploadServiceServer) CompleteUpload(context.Context, *CompleteUploadRequest) (*CompleteUploadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompleteUpload not implemented")
+}
+func (UnimplementedUploadServiceServer) PresignSource(context.Context, *PresignSourceRequest) (*PresignSourceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PresignSource not implemented")
 }
 func (UnimplementedUploadServiceServer) AbortUpload(context.Context, *AbortUploadRequest) (*AbortUploadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AbortUpload not implemented")
@@ -232,6 +250,24 @@ func _UploadService_CompleteUpload_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UploadService_PresignSource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PresignSourceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UploadServiceServer).PresignSource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UploadService_PresignSource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UploadServiceServer).PresignSource(ctx, req.(*PresignSourceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UploadService_AbortUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AbortUploadRequest)
 	if err := dec(in); err != nil {
@@ -272,6 +308,10 @@ var UploadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompleteUpload",
 			Handler:    _UploadService_CompleteUpload_Handler,
+		},
+		{
+			MethodName: "PresignSource",
+			Handler:    _UploadService_PresignSource_Handler,
 		},
 		{
 			MethodName: "AbortUpload",

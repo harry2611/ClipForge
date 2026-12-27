@@ -49,6 +49,8 @@ message ClipChanged {
   // Whether feeds should show the clip: ready, public and not deleted.
   bool listed = 3;
   google.protobuf.Timestamp ready_at = 4;
+  string owner_id = 5;
+  clip.v1.ClipStatus status = 6;
 }
 
 // Topic "view.recorded", keyed by clip ID.

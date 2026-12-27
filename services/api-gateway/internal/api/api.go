@@ -23,6 +23,7 @@ import (
 	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/reqid"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
+	"github.com/harry2611/clipforge/services/api-gateway/internal/live"
 )
 
 const (
@@ -36,6 +37,8 @@ type API struct {
 	Uploads      uploadv1.UploadServiceClient
 	Feed         feedv1.FeedServiceClient
 	Limiter      Limiter
+	Live         *live.Hub
+	Closing      <-chan struct{} // closed at shutdown, to end open streams
 	Ready        func(context.Context) error
 	Log          *slog.Logger
 	SecureCookie bool
@@ -58,6 +61,9 @@ func (a *API) Routes() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	r.Get("/readyz", a.ready)
+
+	// Outside the group below, whose time limit would cut the stream off.
+	r.With(a.identify(true), a.limit(apiLimit)).Get("/v1/events", a.events)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(limitRequest)
@@ -87,6 +93,7 @@ func (a *API) Routes() http.Handler {
 			r.Get("/uploads/{id}", a.getUpload)
 			r.Post("/uploads/{id}/parts", a.presignParts)
 			r.Post("/uploads/{id}/complete", a.completeUpload)
+			r.Get("/uploads/{id}/source", a.uploadSource)
 			r.Delete("/uploads/{id}", a.abortUpload)
 		})
 	})

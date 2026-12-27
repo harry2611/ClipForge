@@ -13,8 +13,12 @@ each time. Pure JWTs avoid that but cannot be revoked.
   travel in an `HttpOnly`, `SameSite=Strict` cookie.
 - Tokens from one login form a family. Reusing a spent token revokes the family,
   because either the user or a thief is holding a stale copy.
+- A spent token still works for 10 seconds. Without that, reloading a page while
+  it refreshed lost the new cookie and signed the user out.
 
 ## Consequences
 - After logout, an access token still works for up to 15 minutes.
-- Two tabs refreshing at once look like reuse and end the session. The frontend
-  must therefore share a single refresh between tabs.
+- A thief who replays a token within 10 seconds of its use is not noticed then,
+  only when either copy is next used late.
+- Tabs still take turns to refresh, using a browser-wide lock, so a slow tab does
+  not send a token that another one spent long ago.

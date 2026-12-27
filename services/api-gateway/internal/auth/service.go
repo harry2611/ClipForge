@@ -111,8 +111,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (*Session, 
 	return s.newSession(ctx, s.q, u, uuid.New())
 }
 
-// Refresh swaps a refresh token for a new session. Each token works once;
-// presenting a used one revokes every token descended from the same login.
+// reuseGrace is how long a used refresh token still works. A page reload can
+// throw away the response that carried the new token, and the browser then
+// honestly sends the old one again.
+const reuseGrace = 10 * time.Second
+
+// Refresh swaps a refresh token for a new session. Presenting a token that was
+// used longer than reuseGrace ago suggests that it was stolen, so it revokes
+// every token descended from the same login.
 func (s *Service) Refresh(ctx context.Context, token string) (*Session, error) {
 	var sess *Session
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -125,12 +131,12 @@ func (s *Service) Refresh(ctx context.Context, token string) (*Session, error) {
 		if err != nil {
 			return fmt.Errorf("lock refresh token: %w", err)
 		}
-		if rt.UsedAt != nil {
-			// Return nil so the revocation commits; sess stays nil.
-			return q.RevokeFamily(ctx, rt.FamilyID)
-		}
 		if rt.RevokedAt != nil || !time.Now().Before(rt.ExpiresAt) {
 			return ErrInvalidRefresh
+		}
+		if rt.UsedAt != nil && time.Since(*rt.UsedAt) > reuseGrace {
+			// Return nil so the revocation commits; sess stays nil.
+			return q.RevokeFamily(ctx, rt.FamilyID)
 		}
 		if err := q.MarkRefreshTokenUsed(ctx, rt.TokenHash); err != nil {
 			return fmt.Errorf("mark token used: %w", err)

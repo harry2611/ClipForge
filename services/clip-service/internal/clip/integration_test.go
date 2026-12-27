@@ -147,7 +147,7 @@ func TestClips(t *testing.T) {
 			if err := proto.Unmarshal(p, &e); err != nil {
 				t.Fatal(err)
 			}
-			if e.Listed != want[i] || e.Version != int64(i+2) {
+			if e.Listed != want[i] || e.Version != int64(i+2) || e.OwnerId != owner || e.Status != clipv1.ClipStatus_CLIP_STATUS_READY {
 				t.Errorf("event %d: %v", i, &e)
 			}
 		}

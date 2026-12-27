@@ -135,6 +135,30 @@ func TestUploads(t *testing.T) {
 		}
 	})
 
+	t.Run("only the owner can watch the source, once complete", func(t *testing.T) {
+		owner := uuid.NewString()
+		id := create(t, owner)
+		source := func(who string) (*uploadv1.PresignSourceResponse, error) {
+			return s.PresignSource(ctx, &uploadv1.PresignSourceRequest{Id: id, OwnerId: who})
+		}
+		_, err := source(owner)
+		wantCode(t, err, codes.FailedPrecondition)
+		send(t, owner, id, 1, 2)
+		wantCode(t, complete(owner, id), codes.OK)
+		_, err = source(uuid.NewString())
+		wantCode(t, err, codes.NotFound)
+		r, err := source(owner)
+		wantCode(t, err, codes.OK)
+		resp, err := http.Get(r.Url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close() //nolint:errcheck // test
+		if resp.StatusCode != 200 || resp.ContentLength != size || resp.Header.Get("Content-Type") != "video/mp4" {
+			t.Fatalf("%d, %d bytes, %s", resp.StatusCode, resp.ContentLength, resp.Header.Get("Content-Type"))
+		}
+	})
+
 	t.Run("storage rejects a part of the wrong size", func(t *testing.T) {
 		owner := uuid.NewString()
 		r, err := s.PresignParts(ctx, &uploadv1.PresignPartsRequest{Id: create(t, owner), OwnerId: owner, PartNumbers: []int32{2}})

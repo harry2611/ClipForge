@@ -679,6 +679,102 @@ func (x *CompleteUploadResponse) GetUpload() *Upload {
 	return nil
 }
 
+type PresignSourceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	OwnerId       string                 `protobuf:"bytes,2,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PresignSourceRequest) Reset() {
+	*x = PresignSourceRequest{}
+	mi := &file_upload_v1_upload_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PresignSourceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PresignSourceRequest) ProtoMessage() {}
+
+func (x *PresignSourceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_upload_v1_upload_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PresignSourceRequest.ProtoReflect.Descriptor instead.
+func (*PresignSourceRequest) Descriptor() ([]byte, []int) {
+	return file_upload_v1_upload_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PresignSourceRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PresignSourceRequest) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+type PresignSourceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PresignSourceResponse) Reset() {
+	*x = PresignSourceResponse{}
+	mi := &file_upload_v1_upload_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PresignSourceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PresignSourceResponse) ProtoMessage() {}
+
+func (x *PresignSourceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_upload_v1_upload_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PresignSourceResponse.ProtoReflect.Descriptor instead.
+func (*PresignSourceResponse) Descriptor() ([]byte, []int) {
+	return file_upload_v1_upload_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PresignSourceResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
 type AbortUploadRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -689,7 +785,7 @@ type AbortUploadRequest struct {
 
 func (x *AbortUploadRequest) Reset() {
 	*x = AbortUploadRequest{}
-	mi := &file_upload_v1_upload_proto_msgTypes[10]
+	mi := &file_upload_v1_upload_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +797,7 @@ func (x *AbortUploadRequest) String() string {
 func (*AbortUploadRequest) ProtoMessage() {}
 
 func (x *AbortUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_upload_v1_upload_proto_msgTypes[10]
+	mi := &file_upload_v1_upload_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -714,7 +810,7 @@ func (x *AbortUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortUploadRequest.ProtoReflect.Descriptor instead.
 func (*AbortUploadRequest) Descriptor() ([]byte, []int) {
-	return file_upload_v1_upload_proto_rawDescGZIP(), []int{10}
+	return file_upload_v1_upload_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AbortUploadRequest) GetId() string {
@@ -739,7 +835,7 @@ type AbortUploadResponse struct {
 
 func (x *AbortUploadResponse) Reset() {
 	*x = AbortUploadResponse{}
-	mi := &file_upload_v1_upload_proto_msgTypes[11]
+	mi := &file_upload_v1_upload_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -751,7 +847,7 @@ func (x *AbortUploadResponse) String() string {
 func (*AbortUploadResponse) ProtoMessage() {}
 
 func (x *AbortUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_upload_v1_upload_proto_msgTypes[11]
+	mi := &file_upload_v1_upload_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -764,7 +860,7 @@ func (x *AbortUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortUploadResponse.ProtoReflect.Descriptor instead.
 func (*AbortUploadResponse) Descriptor() ([]byte, []int) {
-	return file_upload_v1_upload_proto_rawDescGZIP(), []int{11}
+	return file_upload_v1_upload_proto_rawDescGZIP(), []int{13}
 }
 
 var File_upload_v1_upload_proto protoreflect.FileDescriptor
@@ -820,7 +916,12 @@ const file_upload_v1_upload_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bowner_id\x18\x02 \x01(\tR\aownerId\"C\n" +
 	"\x16CompleteUploadResponse\x12)\n" +
-	"\x06upload\x18\x01 \x01(\v2\x11.upload.v1.UploadR\x06upload\"?\n" +
+	"\x06upload\x18\x01 \x01(\v2\x11.upload.v1.UploadR\x06upload\"A\n" +
+	"\x14PresignSourceRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bowner_id\x18\x02 \x01(\tR\aownerId\")\n" +
+	"\x15PresignSourceResponse\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"?\n" +
 	"\x12AbortUploadRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bowner_id\x18\x02 \x01(\tR\aownerId\"\x15\n" +
@@ -829,12 +930,13 @@ const file_upload_v1_upload_proto_rawDesc = "" +
 	"\x19UPLOAD_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17UPLOAD_STATUS_UPLOADING\x10\x01\x12\x1b\n" +
 	"\x17UPLOAD_STATUS_COMPLETED\x10\x02\x12\x19\n" +
-	"\x15UPLOAD_STATUS_ABORTED\x10\x032\x9e\x03\n" +
+	"\x15UPLOAD_STATUS_ABORTED\x10\x032\xf2\x03\n" +
 	"\rUploadService\x12O\n" +
 	"\fCreateUpload\x12\x1e.upload.v1.CreateUploadRequest\x1a\x1f.upload.v1.CreateUploadResponse\x12F\n" +
 	"\tGetUpload\x12\x1b.upload.v1.GetUploadRequest\x1a\x1c.upload.v1.GetUploadResponse\x12O\n" +
 	"\fPresignParts\x12\x1e.upload.v1.PresignPartsRequest\x1a\x1f.upload.v1.PresignPartsResponse\x12U\n" +
-	"\x0eCompleteUpload\x12 .upload.v1.CompleteUploadRequest\x1a!.upload.v1.CompleteUploadResponse\x12L\n" +
+	"\x0eCompleteUpload\x12 .upload.v1.CompleteUploadRequest\x1a!.upload.v1.CompleteUploadResponse\x12R\n" +
+	"\rPresignSource\x12\x1f.upload.v1.PresignSourceRequest\x1a .upload.v1.PresignSourceResponse\x12L\n" +
 	"\vAbortUpload\x12\x1d.upload.v1.AbortUploadRequest\x1a\x1e.upload.v1.AbortUploadResponseB\x98\x01\n" +
 	"\rcom.upload.v1B\vUploadProtoP\x01Z5github.com/harry2611/clipforge/gen/upload/v1;uploadv1\xa2\x02\x03UXX\xaa\x02\tUpload.V1\xca\x02\tUpload\\V1\xe2\x02\x15Upload\\V1\\GPBMetadata\xea\x02\n" +
 	"Upload::V1b\x06proto3"
@@ -852,7 +954,7 @@ func file_upload_v1_upload_proto_rawDescGZIP() []byte {
 }
 
 var file_upload_v1_upload_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_upload_v1_upload_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_upload_v1_upload_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_upload_v1_upload_proto_goTypes = []any{
 	(UploadStatus)(0),              // 0: upload.v1.UploadStatus
 	(*Upload)(nil),                 // 1: upload.v1.Upload
@@ -865,14 +967,16 @@ var file_upload_v1_upload_proto_goTypes = []any{
 	(*PresignedPart)(nil),          // 8: upload.v1.PresignedPart
 	(*CompleteUploadRequest)(nil),  // 9: upload.v1.CompleteUploadRequest
 	(*CompleteUploadResponse)(nil), // 10: upload.v1.CompleteUploadResponse
-	(*AbortUploadRequest)(nil),     // 11: upload.v1.AbortUploadRequest
-	(*AbortUploadResponse)(nil),    // 12: upload.v1.AbortUploadResponse
-	(*timestamppb.Timestamp)(nil),  // 13: google.protobuf.Timestamp
+	(*PresignSourceRequest)(nil),   // 11: upload.v1.PresignSourceRequest
+	(*PresignSourceResponse)(nil),  // 12: upload.v1.PresignSourceResponse
+	(*AbortUploadRequest)(nil),     // 13: upload.v1.AbortUploadRequest
+	(*AbortUploadResponse)(nil),    // 14: upload.v1.AbortUploadResponse
+	(*timestamppb.Timestamp)(nil),  // 15: google.protobuf.Timestamp
 }
 var file_upload_v1_upload_proto_depIdxs = []int32{
 	0,  // 0: upload.v1.Upload.status:type_name -> upload.v1.UploadStatus
-	13, // 1: upload.v1.Upload.created_at:type_name -> google.protobuf.Timestamp
-	13, // 2: upload.v1.Upload.expires_at:type_name -> google.protobuf.Timestamp
+	15, // 1: upload.v1.Upload.created_at:type_name -> google.protobuf.Timestamp
+	15, // 2: upload.v1.Upload.expires_at:type_name -> google.protobuf.Timestamp
 	1,  // 3: upload.v1.CreateUploadResponse.upload:type_name -> upload.v1.Upload
 	1,  // 4: upload.v1.GetUploadResponse.upload:type_name -> upload.v1.Upload
 	8,  // 5: upload.v1.PresignPartsResponse.parts:type_name -> upload.v1.PresignedPart
@@ -881,14 +985,16 @@ var file_upload_v1_upload_proto_depIdxs = []int32{
 	4,  // 8: upload.v1.UploadService.GetUpload:input_type -> upload.v1.GetUploadRequest
 	6,  // 9: upload.v1.UploadService.PresignParts:input_type -> upload.v1.PresignPartsRequest
 	9,  // 10: upload.v1.UploadService.CompleteUpload:input_type -> upload.v1.CompleteUploadRequest
-	11, // 11: upload.v1.UploadService.AbortUpload:input_type -> upload.v1.AbortUploadRequest
-	3,  // 12: upload.v1.UploadService.CreateUpload:output_type -> upload.v1.CreateUploadResponse
-	5,  // 13: upload.v1.UploadService.GetUpload:output_type -> upload.v1.GetUploadResponse
-	7,  // 14: upload.v1.UploadService.PresignParts:output_type -> upload.v1.PresignPartsResponse
-	10, // 15: upload.v1.UploadService.CompleteUpload:output_type -> upload.v1.CompleteUploadResponse
-	12, // 16: upload.v1.UploadService.AbortUpload:output_type -> upload.v1.AbortUploadResponse
-	12, // [12:17] is the sub-list for method output_type
-	7,  // [7:12] is the sub-list for method input_type
+	11, // 11: upload.v1.UploadService.PresignSource:input_type -> upload.v1.PresignSourceRequest
+	13, // 12: upload.v1.UploadService.AbortUpload:input_type -> upload.v1.AbortUploadRequest
+	3,  // 13: upload.v1.UploadService.CreateUpload:output_type -> upload.v1.CreateUploadResponse
+	5,  // 14: upload.v1.UploadService.GetUpload:output_type -> upload.v1.GetUploadResponse
+	7,  // 15: upload.v1.UploadService.PresignParts:output_type -> upload.v1.PresignPartsResponse
+	10, // 16: upload.v1.UploadService.CompleteUpload:output_type -> upload.v1.CompleteUploadResponse
+	12, // 17: upload.v1.UploadService.PresignSource:output_type -> upload.v1.PresignSourceResponse
+	14, // 18: upload.v1.UploadService.AbortUpload:output_type -> upload.v1.AbortUploadResponse
+	13, // [13:19] is the sub-list for method output_type
+	7,  // [7:13] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -905,7 +1011,7 @@ func file_upload_v1_upload_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_upload_v1_upload_proto_rawDesc), len(file_upload_v1_upload_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

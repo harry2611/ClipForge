@@ -148,9 +148,10 @@ func (q *Queries) LockRefreshToken(ctx context.Context, tokenHash []byte) (Refre
 }
 
 const markRefreshTokenUsed = `-- name: MarkRefreshTokenUsed :exec
-UPDATE refresh_tokens SET used_at = now() WHERE token_hash = $1
+UPDATE refresh_tokens SET used_at = coalesce(used_at, now()) WHERE token_hash = $1
 `
 
+// Keeps the first use, so that repeats cannot stretch the grace period.
 func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, tokenHash []byte) error {
 	_, err := q.db.Exec(ctx, markRefreshTokenUsed, tokenHash)
 	return err

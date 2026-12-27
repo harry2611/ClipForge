@@ -129,6 +129,10 @@ services:
       UPLOAD_SERVICE_ADDR: upload-service:9090
       FEED_SERVICE_ADDR: feed-service:9090
       REDIS_URL: redis://redis:6379/1
+      KAFKA_BROKERS: redpanda:9092
+      # Set by the web container. Port 8080 is only published for local use; in a
+      # deployment nothing but the proxy may reach the gateway.
+      CLIENT_IP_HEADER: X-Real-IP
       SECURE_COOKIE: "false"
       MEDIA_BASE_URL: http://localhost:9000/media
     ports: ["127.0.0.1:8080:8080"]
@@ -139,6 +143,12 @@ services:
       feed-service: { condition: service_started }
       redis: { condition: service_healthy }
     restart: on-failure
+
+  web:
+    build: ./web
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on:
+      api-gateway: { condition: service_started }
 
 volumes:
   redisdata:
