@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const applyStatus = `-- name: ApplyStatus :execrows
+UPDATE clips
+SET status = $1, status_version = $2, output_prefix = $3,
+    failure_reason = $4, updated_at = now()
+WHERE id = $5 AND status_version < $2
+`
+
+type ApplyStatusParams struct {
+	Status        string
+	Version       int64
+	OutputPrefix  string
+	FailureReason string
+	ID            uuid.UUID
+}
+
+func (q *Queries) ApplyStatus(ctx context.Context, arg ApplyStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, applyStatus,
+		arg.Status,
+		arg.Version,
+		arg.OutputPrefix,
+		arg.FailureReason,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteClip = `-- name: DeleteClip :execrows
 UPDATE clips SET deleted_at = now(), updated_at = now()
 WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
@@ -31,7 +60,7 @@ func (q *Queries) DeleteClip(ctx context.Context, arg DeleteClipParams) (int64, 
 }
 
 const getClip = `-- name: GetClip :one
-SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at FROM clips WHERE id = $1 AND deleted_at IS NULL
+SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at, status_version, output_prefix, failure_reason FROM clips WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetClip(ctx context.Context, id uuid.UUID) (Clip, error) {
@@ -51,12 +80,15 @@ func (q *Queries) GetClip(ctx context.Context, id uuid.UUID) (Clip, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusVersion,
+		&i.OutputPrefix,
+		&i.FailureReason,
 	)
 	return i, err
 }
 
 const getClipByKey = `-- name: GetClipByKey :one
-SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at FROM clips WHERE owner_id = $1 AND idempotency_key = $2
+SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at, status_version, output_prefix, failure_reason FROM clips WHERE owner_id = $1 AND idempotency_key = $2
 `
 
 type GetClipByKeyParams struct {
@@ -81,6 +113,9 @@ func (q *Queries) GetClipByKey(ctx context.Context, arg GetClipByKeyParams) (Cli
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusVersion,
+		&i.OutputPrefix,
+		&i.FailureReason,
 	)
 	return i, err
 }
@@ -89,7 +124,7 @@ const insertClip = `-- name: InsertClip :one
 INSERT INTO clips (id, owner_id, video_id, title, start_ms, end_ms, visibility, idempotency_key, request_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (owner_id, idempotency_key) DO NOTHING
-RETURNING id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at
+RETURNING id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at, status_version, output_prefix, failure_reason
 `
 
 type InsertClipParams struct {
@@ -131,12 +166,15 @@ func (q *Queries) InsertClip(ctx context.Context, arg InsertClipParams) (Clip, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusVersion,
+		&i.OutputPrefix,
+		&i.FailureReason,
 	)
 	return i, err
 }
 
 const listClips = `-- name: ListClips :many
-SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at FROM clips
+SELECT id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at, status_version, output_prefix, failure_reason FROM clips
 WHERE owner_id = $1 AND deleted_at IS NULL
   AND (created_at, id) < ($2::timestamptz, $3::uuid)
 ORDER BY created_at DESC, id DESC
@@ -178,6 +216,9 @@ func (q *Queries) ListClips(ctx context.Context, arg ListClipsParams) ([]Clip, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.StatusVersion,
+			&i.OutputPrefix,
+			&i.FailureReason,
 		); err != nil {
 			return nil, err
 		}
@@ -195,7 +236,7 @@ SET title = coalesce($1, title),
     visibility = coalesce($2, visibility),
     updated_at = now()
 WHERE id = $3 AND owner_id = $4 AND deleted_at IS NULL
-RETURNING id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at
+RETURNING id, owner_id, video_id, title, start_ms, end_ms, status, visibility, idempotency_key, request_hash, created_at, updated_at, deleted_at, status_version, output_prefix, failure_reason
 `
 
 type UpdateClipParams struct {
@@ -227,6 +268,9 @@ func (q *Queries) UpdateClip(ctx context.Context, arg UpdateClipParams) (Clip, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusVersion,
+		&i.OutputPrefix,
+		&i.FailureReason,
 	)
 	return i, err
 }

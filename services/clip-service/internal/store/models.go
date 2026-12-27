@@ -24,4 +24,17 @@ type Clip struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	DeletedAt      *time.Time
+	StatusVersion  int64
+	OutputPrefix   string
+	FailureReason  string
+}
+
+type Outbox struct {
+	Seq         int64
+	ID          uuid.UUID
+	Topic       string
+	Key         string
+	Payload     []byte
+	CreatedAt   time.Time
+	PublishedAt *time.Time
 }

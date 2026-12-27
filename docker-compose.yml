@@ -16,11 +16,86 @@ services:
       timeout: 3s
       retries: 30
 
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda start --mode dev-container --smp 1 --memory 512M
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: ["redpandadata:/var/lib/redpanda/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  minio:
+    # MinIO stopped publishing its own images; Chainguard builds this one from
+    # a fork of the source. Keep in step with pkg/tests3.
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: dev
+      MINIO_ROOT_PASSWORD: devsecret123
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: ["miniodata:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  upload-service:
+    build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: upload-service } }
+    environment:
+      DATABASE_URL: postgres://postgres:dev@postgres:5432/uploads?sslmode=disable
+      S3_BUCKET: media
+      S3_ENDPOINT: http://minio:9000
+      # Browsers run outside the Compose network, so URLs are signed for this.
+      S3_PUBLIC_ENDPOINT: http://localhost:9000
+      S3_CREATE_BUCKET: "true"
+      AWS_ACCESS_KEY_ID: dev
+      AWS_SECRET_ACCESS_KEY: devsecret123
+      AWS_REGION: us-east-1
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CREATE_TOPICS: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    restart: on-failure
+
   clip-service:
     build: { context: ., dockerfile: deploy/Dockerfile, args: { SERVICE: clip-service } }
     environment:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/clips?sslmode=disable
-    depends_on: { postgres: { condition: service_healthy } }
+      UPLOAD_SERVICE_ADDR: upload-service:9090
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CREATE_TOPICS: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    restart: on-failure
+
+  transcode-worker:
+    build: { context: ., dockerfile: deploy/worker.Dockerfile }
+    environment:
+      DATABASE_URL: postgres://postgres:dev@postgres:5432/transcode?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CREATE_TOPICS: "true"
+      S3_BUCKET: media
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: dev
+      AWS_SECRET_ACCESS_KEY: devsecret123
+      AWS_REGION: us-east-1
+      WORKER_CONCURRENCY: "2"
+    cpus: 4
+    stop_grace_period: 100s # longer than the worker's own SHUTDOWN_TIMEOUT
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+      minio: { condition: service_healthy }
     restart: on-failure
 
   api-gateway:
@@ -29,12 +104,17 @@ services:
       DATABASE_URL: postgres://postgres:dev@postgres:5432/gateway?sslmode=disable
       JWT_SECRET: local-development-secret-do-not-deploy
       CLIP_SERVICE_ADDR: clip-service:9090
+      UPLOAD_SERVICE_ADDR: upload-service:9090
       SECURE_COOKIE: "false"
+      MEDIA_BASE_URL: http://localhost:9000/media
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       clip-service: { condition: service_started }
+      upload-service: { condition: service_started }
     restart: on-failure
 
 volumes:
+  redpandadata:
   pgdata:
+  miniodata:

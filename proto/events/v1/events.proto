@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package events.v1;
+
+import "clip/v1/clip.proto";
+import "google/protobuf/timestamp.proto";
+
+// Events are delivered at least once: consumers must ignore repeats.
+
+// Topic "upload.completed", keyed by upload ID.
+message UploadCompleted {
+  string upload_id = 1;
+  string owner_id = 2;
+  string storage_key = 3;
+  string content_type = 4;
+  int64 size_bytes = 5;
+  google.protobuf.Timestamp completed_at = 6;
+}
+
+// Topic "clip.requested", keyed by clip ID.
+message ClipRequested {
+  string clip_id = 1;
+  string owner_id = 2;
+  string source_key = 3;
+  string content_type = 4;
+  int64 start_ms = 5;
+  int64 end_ms = 6;
+}
+
+// Topic "clip.status", keyed by clip ID.
+message ClipStatusChanged {
+  string clip_id = 1;
+  clip.v1.ClipStatus status = 2;
+  // Grows with every change to one clip. Consumers ignore anything that is not
+  // newer than what they have, which handles repeats and late arrivals.
+  int64 version = 3;
+  // Where the renditions are stored. Set when status is READY.
+  string output_prefix = 4;
+  // Safe to show to the user. Set when status is FAILED.
+  string failure_reason = 5;
+}

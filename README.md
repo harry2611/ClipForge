@@ -3,8 +3,8 @@
 A clips platform inspired by Twitch Clips: upload a video, pick a start and end,
 and get a short clip in several renditions. Written in Go, with a React frontend.
 
-**Status:** Phase 1 of 7. Auth and clip CRUD work. Uploads, transcoding, feeds
-and the frontend are not built yet.
+**Status:** Phase 3 of 7. Auth, resumable uploads, clip CRUD and transcoding to
+HLS work end to end. Feeds and the frontend are not built yet.
 
 ## Architecture
 
@@ -16,23 +16,28 @@ flowchart LR
   gw -->|gRPC| clip[clip-service]
   gw --> gdb[(Postgres<br/>gateway)]
   clip --> cdb[(Postgres<br/>clips)]
-  gw -.->|gRPC| up[upload-service]
+  gw -->|gRPC| up[upload-service]
+  clip -->|gRPC| up
+  up --> udb[(Postgres<br/>uploads)]
+  web -.->|presigned PUT| s3
   gw -.->|gRPC| feed[feed-service]
-  up -.-> s3[(S3 / MinIO)]
-  clip -.->|outbox| k{{Redpanda}}
-  up -.->|outbox| k
-  k -.-> worker[transcode-worker]
-  worker -.-> s3
+  up --> s3[(S3 / MinIO)]
+  clip <-->|outbox, status| k{{Redpanda}}
+  up -->|outbox| k
+  k <-->|requests, status| worker[transcode-worker]
+  worker --> s3
+  worker --> jdb[(Postgres<br/>transcode)]
   k -.-> feed
   feed -.-> redis[(Redis)]
 ```
 
 ## Run it
 
-You need Docker, Go 1.27 or later, and Python 3 for the smoke test.
+You need Docker, Go 1.27 or later, and Python 3 and ffmpeg for the
+smoke test.
 
 ```sh
-make up      # Postgres on :5433, API on :8080
+make up      # API on :8080, Postgres on :5433, MinIO on :9000 (console :9001)
 make smoke   # end-to-end check through the real services
 make down    # stop, keeping data
 ```
@@ -41,7 +46,8 @@ make down    # stop, keeping data
 
 ```sh
 make test              # unit tests, no Docker
-make test-integration  # adds Postgres-backed tests using testcontainers
+make test-integration  # adds tests against real dependencies using testcontainers;
+                       # needs ffmpeg
 make lint              # needs golangci-lint
 make tools gen         # after changing .proto or .sql files; needs buf and sqlc
 ```
@@ -57,6 +63,11 @@ make tools gen         # after changing .proto or .sql files; needs buf and sqlc
 | GET | `/v1/clips?limit=&cursor=` | bearer | your clips, newest first |
 | GET | `/v1/clips/{id}` | optional | only the owner sees clips that are not ready |
 | PATCH, DELETE | `/v1/clips/{id}` | bearer | title and visibility can change; the time range cannot |
+| POST | `/v1/uploads` | bearer | starts an upload; returns the part size and count |
+| GET | `/v1/uploads/{id}` | bearer | lists stored parts, for resuming |
+| POST | `/v1/uploads/{id}/parts` | bearer | presigned PUT URLs for up to 32 parts |
+| POST | `/v1/uploads/{id}/complete` | bearer | safe to retry; the ID is then a `video_id` |
+| DELETE | `/v1/uploads/{id}` | bearer | aborts and removes the data |
 
 Errors look like `{"error": {"code", "message", "request_id"}}`.
 

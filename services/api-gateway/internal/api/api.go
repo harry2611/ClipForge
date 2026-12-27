@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/reqid"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
 )
@@ -31,9 +32,11 @@ const (
 type API struct {
 	Auth         *auth.Service
 	Clips        clipv1.ClipServiceClient
+	Uploads      uploadv1.UploadServiceClient
 	Ready        func(context.Context) error
 	Log          *slog.Logger
 	SecureCookie bool
+	MediaBaseURL string // where browsers fetch finished clips, without a trailing slash
 }
 
 func (a *API) Routes() http.Handler {
@@ -64,6 +67,12 @@ func (a *API) Routes() http.Handler {
 			r.Get("/clips", a.listClips)
 			r.Patch("/clips/{id}", a.updateClip)
 			r.Delete("/clips/{id}", a.deleteClip)
+
+			r.Post("/uploads", a.createUpload)
+			r.Get("/uploads/{id}", a.getUpload)
+			r.Post("/uploads/{id}/parts", a.presignParts)
+			r.Post("/uploads/{id}/complete", a.completeUpload)
+			r.Delete("/uploads/{id}", a.abortUpload)
 		})
 	})
 	return r
@@ -208,6 +217,9 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 			return
 		case codes.AlreadyExists:
 			writeError(w, r, http.StatusConflict, "conflict", s.Message())
+			return
+		case codes.FailedPrecondition:
+			writeError(w, r, http.StatusConflict, "failed_precondition", s.Message())
 			return
 		case codes.Unavailable:
 			a.Log.ErrorContext(r.Context(), "downstream unavailable", "error", err)

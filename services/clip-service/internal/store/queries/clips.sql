@@ -25,6 +25,12 @@ SET title = coalesce(sqlc.narg(title), title),
 WHERE id = @id AND owner_id = @owner_id AND deleted_at IS NULL
 RETURNING *;
 
+-- name: ApplyStatus :execrows
+UPDATE clips
+SET status = @status, status_version = @version, output_prefix = @output_prefix,
+    failure_reason = @failure_reason, updated_at = now()
+WHERE id = @id AND status_version < @version;
+
 -- name: DeleteClip :execrows
 UPDATE clips SET deleted_at = now(), updated_at = now()
 WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL;

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -37,6 +38,19 @@ func (l *Loader) Duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+func (l *Loader) Int(key string, def int) int {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		l.errs = append(l.errs, fmt.Errorf("%s: want a positive number, got %q", key, v))
+		return def
+	}
+	return n
 }
 
 func (l *Loader) Bool(key string, def bool) bool {

@@ -4,19 +4,36 @@ package clip
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
+	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
+	"github.com/harry2611/clipforge/pkg/kafka"
 	"github.com/harry2611/clipforge/pkg/testpg"
 	"github.com/harry2611/clipforge/services/clip-service/internal/store"
 )
+
+// fakeUploads reports every video as status, or fails with err.
+type fakeUploads struct {
+	uploadv1.UploadServiceClient
+	status uploadv1.UploadStatus
+	err    error
+}
+
+func (f *fakeUploads) GetUpload(context.Context, *uploadv1.GetUploadRequest, ...grpc.CallOption) (*uploadv1.GetUploadResponse, error) {
+	return &uploadv1.GetUploadResponse{Upload: &uploadv1.Upload{Status: f.status}}, f.err
+}
 
 func request(owner, key string) *clipv1.CreateClipRequest {
 	return &clipv1.CreateClipRequest{
@@ -34,8 +51,57 @@ func wantCode(t *testing.T, err error, want codes.Code) {
 
 func TestClips(t *testing.T) {
 	pool := testpg.New(t, store.Migrations)
-	s := NewServer(pool, slog.New(slog.DiscardHandler))
+	uploads := &fakeUploads{status: uploadv1.UploadStatus_UPLOAD_STATUS_COMPLETED}
+	s := NewServer(pool, uploads, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
+
+	t.Run("video must be the owner's and finished", func(t *testing.T) {
+		defer func(old fakeUploads) { *uploads = old }(*uploads)
+		for _, tc := range []struct {
+			fake fakeUploads
+			want codes.Code
+		}{
+			{fakeUploads{status: uploadv1.UploadStatus_UPLOAD_STATUS_UPLOADING}, codes.FailedPrecondition},
+			{fakeUploads{err: status.Error(codes.NotFound, "")}, codes.InvalidArgument},
+			{fakeUploads{err: status.Error(codes.Unavailable, "")}, codes.Unavailable},
+		} {
+			*uploads = tc.fake
+			_, err := s.CreateClip(ctx, request(uuid.NewString(), ""))
+			wantCode(t, err, tc.want)
+		}
+	})
+
+	t.Run("status changes apply in order and only once", func(t *testing.T) {
+		owner := uuid.NewString()
+		created, err := s.CreateClip(ctx, request(owner, ""))
+		wantCode(t, err, codes.OK)
+		id := created.Clip.Id
+		for _, step := range []struct {
+			version   int64
+			send, now clipv1.ClipStatus
+		}{
+			{3, clipv1.ClipStatus_CLIP_STATUS_READY, clipv1.ClipStatus_CLIP_STATUS_READY},
+			{2, clipv1.ClipStatus_CLIP_STATUS_PROCESSING, clipv1.ClipStatus_CLIP_STATUS_READY}, // late
+			{3, clipv1.ClipStatus_CLIP_STATUS_FAILED, clipv1.ClipStatus_CLIP_STATUS_READY},     // repeat
+			{4, clipv1.ClipStatus_CLIP_STATUS_PROCESSING, clipv1.ClipStatus_CLIP_STATUS_PROCESSING},
+		} {
+			b, err := proto.Marshal(&eventsv1.ClipStatusChanged{ClipId: id, Status: step.send, Version: step.version, OutputPrefix: "p"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ApplyStatus(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			r, err := s.GetClip(ctx, &clipv1.GetClipRequest{Id: id, ViewerId: owner})
+			wantCode(t, err, codes.OK)
+			if r.Clip.Status != step.now {
+				t.Fatalf("after version %d: %v, want %v", step.version, r.Clip.Status, step.now)
+			}
+		}
+		if err := s.ApplyStatus(ctx, []byte("junk")); !errors.Is(err, kafka.ErrPoison) {
+			t.Fatalf("junk: %v", err)
+		}
+	})
 
 	t.Run("ownership and lifecycle", func(t *testing.T) {
 		owner, other := uuid.NewString(), uuid.NewString()
@@ -90,6 +156,10 @@ func TestClips(t *testing.T) {
 			if ids[i] != ids[0] {
 				t.Fatalf("two clips: %s and %s", ids[i], ids[0])
 			}
+		}
+		var events int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE key = $1", ids[0]).Scan(&events); err != nil || events != 1 {
+			t.Fatalf("%d ClipRequested events, %v", events, err)
 		}
 		changed := request(owner, "key-1")
 		changed.EndMs++

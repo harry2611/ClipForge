@@ -1,4 +1,4 @@
-MODULES := gen pkg services/api-gateway services/clip-service
+MODULES := gen pkg services/api-gateway services/clip-service services/upload-service services/transcode-worker
 PKGS    := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
 .PHONY: tools gen lint test test-integration up down smoke
@@ -11,6 +11,7 @@ gen: ## Regenerate gRPC and SQL code
 	buf lint && buf generate
 	cd services/api-gateway && sqlc generate
 	cd services/clip-service && sqlc generate
+	cd services/upload-service && sqlc generate
 
 lint:
 	golangci-lint run --build-tags integration $(PKGS)

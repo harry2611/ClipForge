@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package upload.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// UploadService coordinates multipart uploads. File bytes go straight from the
+// browser to object storage through presigned URLs, never through a service.
+service UploadService {
+  rpc CreateUpload(CreateUploadRequest) returns (CreateUploadResponse);
+  // GetUpload lists the parts already stored, so an interrupted client can resume.
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  rpc PresignParts(PresignPartsRequest) returns (PresignPartsResponse);
+  // CompleteUpload is idempotent and safe to retry after a timeout.
+  rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
+  rpc AbortUpload(AbortUploadRequest) returns (AbortUploadResponse);
+}
+
+enum UploadStatus {
+  UPLOAD_STATUS_UNSPECIFIED = 0;
+  UPLOAD_STATUS_UPLOADING = 1;
+  UPLOAD_STATUS_COMPLETED = 2;
+  UPLOAD_STATUS_ABORTED = 3;
+}
+
+message Upload {
+  // Also the video ID once the upload completes.
+  string id = 1;
+  string owner_id = 2;
+  string filename = 3;
+  string content_type = 4;
+  int64 size_bytes = 5;
+  // Every part has this size except the last, which holds the remainder.
+  int64 part_size = 6;
+  int32 part_count = 7;
+  UploadStatus status = 8;
+  // Part numbers already stored. Only set by GetUpload while uploading.
+  repeated int32 uploaded_parts = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp expires_at = 11;
+  // For other services; not exposed by the public API.
+  string storage_key = 12;
+}
+
+message CreateUploadRequest {
+  string owner_id = 1;
+  string filename = 2;
+  string content_type = 3;
+  int64 size_bytes = 4;
+}
+message CreateUploadResponse {
+  Upload upload = 1;
+}
+
+message GetUploadRequest {
+  string id = 1;
+  string owner_id = 2;
+}
+message GetUploadResponse {
+  Upload upload = 1;
+}
+
+message PresignPartsRequest {
+  string id = 1;
+  string owner_id = 2;
+  repeated int32 part_numbers = 3;
+}
+message PresignPartsResponse {
+  repeated PresignedPart parts = 1;
+}
+message PresignedPart {
+  int32 part_number = 1;
+  string url = 2;
+  // The PUT body must be exactly this long, or storage rejects it.
+  int64 size_bytes = 3;
+}
+
+message CompleteUploadRequest {
+  string id = 1;
+  string owner_id = 2;
+}
+message CompleteUploadResponse {
+  Upload upload = 1;
+}
+
+message AbortUploadRequest {
+  string id = 1;
+  string owner_id = 2;
+}
+message AbortUploadResponse {}

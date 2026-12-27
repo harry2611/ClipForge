@@ -43,6 +43,10 @@ message Clip {
   Visibility visibility = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp updated_at = 10;
+  // Storage prefix of the renditions; set once READY.
+  string output_prefix = 11;
+  // Set once FAILED; safe to show to the user.
+  string failure_reason = 12;
 }
 
 message CreateClipRequest {

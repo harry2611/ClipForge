@@ -21,7 +21,7 @@ func TestUnaryTimeoutWhenHostHangs(t *testing.T) {
 	}
 	conn, err := grpc.NewClient("passthrough:///down", grpc.WithContextDialer(hang),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithChainUnaryInterceptor(UnaryTimeout(50*time.Millisecond)))
+		grpc.WithChainUnaryInterceptor(UnaryTimeout(50*time.Millisecond, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

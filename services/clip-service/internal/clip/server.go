@@ -16,11 +16,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	eventsv1 "github.com/harry2611/clipforge/gen/events/v1"
+	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
+	"github.com/harry2611/clipforge/pkg/kafka"
+	"github.com/harry2611/clipforge/pkg/outbox"
 	"github.com/harry2611/clipforge/pkg/pg"
 	"github.com/harry2611/clipforge/services/clip-service/internal/store"
 )
@@ -36,12 +43,14 @@ const (
 
 type Server struct {
 	clipv1.UnimplementedClipServiceServer
-	q   *store.Queries
-	log *slog.Logger
+	pool    *pgxpool.Pool
+	q       *store.Queries
+	uploads uploadv1.UploadServiceClient
+	log     *slog.Logger
 }
 
-func NewServer(db store.DBTX, log *slog.Logger) *Server {
-	return &Server{q: store.New(db), log: log}
+func NewServer(pool *pgxpool.Pool, uploads uploadv1.UploadServiceClient, log *slog.Logger) *Server {
+	return &Server{pool: pool, q: store.New(pool), uploads: uploads, log: log}
 }
 
 func (s *Server) CreateClip(ctx context.Context, r *clipv1.CreateClipRequest) (*clipv1.CreateClipResponse, error) {
@@ -49,7 +58,29 @@ func (s *Server) CreateClip(ctx context.Context, r *clipv1.CreateClipRequest) (*
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	c, err := s.q.InsertClip(ctx, p)
+	video, err := s.findVideo(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	var c store.Clip
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if c, err = s.q.WithTx(tx).InsertClip(ctx, p); err != nil {
+			return err // includes "no rows" for a repeated key, which sends no event
+		}
+		payload, err := proto.Marshal(&eventsv1.ClipRequested{
+			ClipId: c.ID.String(), OwnerId: c.OwnerID.String(), SourceKey: video.GetStorageKey(),
+			ContentType: video.GetContentType(), StartMs: c.StartMs, EndMs: c.EndMs,
+		})
+		if err != nil {
+			return err
+		}
+		id, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		return outbox.Enqueue(ctx, tx, outbox.Event{ID: id, Topic: kafka.TopicClipRequested, Key: c.ID.String(), Payload: payload})
+	})
 	if pg.IsNoRows(err) {
 		// The key was already used: replay the original clip, unless this
 		// request differs from the one that created it.
@@ -162,6 +193,25 @@ func (s *Server) DeleteClip(ctx context.Context, r *clipv1.DeleteClipRequest) (*
 		return nil, errNotFound
 	}
 	return &clipv1.DeleteClipResponse{}, nil
+}
+
+// findVideo returns the video if the owner has finished uploading it.
+func (s *Server) findVideo(ctx context.Context, p store.InsertClipParams) (*uploadv1.Upload, error) {
+	r, err := s.uploads.GetUpload(ctx, &uploadv1.GetUploadRequest{Id: p.VideoID.String(), OwnerId: p.OwnerID.String()})
+	switch status.Code(err) {
+	case codes.OK:
+	case codes.NotFound:
+		return nil, status.Error(codes.InvalidArgument, "video not found")
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled:
+		s.log.WarnContext(ctx, "check video", "error", err)
+		return nil, status.Error(status.Code(err), "upload-service did not answer")
+	default:
+		return nil, s.fail(ctx, "check video", err)
+	}
+	if r.GetUpload().GetStatus() != uploadv1.UploadStatus_UPLOAD_STATUS_COMPLETED {
+		return nil, status.Error(codes.FailedPrecondition, "video has not finished uploading")
+	}
+	return r.GetUpload(), nil
 }
 
 var (
@@ -284,5 +334,6 @@ func toProto(c store.Clip) *clipv1.Clip {
 		Status:     clipv1.ClipStatus(clipv1.ClipStatus_value["CLIP_STATUS_"+strings.ToUpper(c.Status)]),
 		Visibility: clipv1.Visibility(clipv1.Visibility_value["VISIBILITY_"+strings.ToUpper(c.Visibility)]),
 		CreatedAt:  timestamppb.New(c.CreatedAt), UpdatedAt: timestamppb.New(c.UpdatedAt),
+		OutputPrefix: c.OutputPrefix, FailureReason: c.FailureReason,
 	}
 }

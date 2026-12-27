@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	clipv1 "github.com/harry2611/clipforge/gen/clip/v1"
+	uploadv1 "github.com/harry2611/clipforge/gen/upload/v1"
 	"github.com/harry2611/clipforge/pkg/config"
 	"github.com/harry2611/clipforge/pkg/grpcx"
 	"github.com/harry2611/clipforge/pkg/logging"
@@ -24,6 +26,10 @@ import (
 	"github.com/harry2611/clipforge/services/api-gateway/internal/auth"
 	"github.com/harry2611/clipforge/services/api-gateway/internal/store"
 )
+
+// completeTimeout stays under the gateway's 10-second request limit. Clients
+// can retry a timeout, because completing is idempotent.
+const completeTimeout = 9 * time.Second
 
 func main() {
 	log := logging.New("api-gateway")
@@ -42,6 +48,8 @@ func run(log *slog.Logger) error {
 	secret := cfg.Required("JWT_SECRET")
 	addr := cfg.String("HTTP_ADDR", ":8080")
 	clipAddr := cfg.String("CLIP_SERVICE_ADDR", "localhost:9090")
+	uploadAddr := cfg.String("UPLOAD_SERVICE_ADDR", "localhost:9091")
+	mediaURL := cfg.Required("MEDIA_BASE_URL")
 	accessTTL := cfg.Duration("ACCESS_TOKEN_TTL", 15*time.Minute)
 	refreshTTL := cfg.Duration("REFRESH_TOKEN_TTL", 30*24*time.Hour)
 	rpcTimeout := cfg.Duration("RPC_TIMEOUT", 2*time.Second)
@@ -69,15 +77,27 @@ func run(log *slog.Logger) error {
 	}
 
 	// Plaintext gRPC is acceptable only on the private service network.
-	conn, err := grpc.NewClient(clipAddr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithChainUnaryInterceptor(reqid.UnaryClient, grpcx.UnaryTimeout(rpcTimeout)))
+	opts := []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(reqid.UnaryClient, grpcx.UnaryTimeout(rpcTimeout, map[string]time.Duration{
+			// Storage may take seconds to join the parts of a large file.
+			uploadv1.UploadService_CompleteUpload_FullMethodName: completeTimeout,
+		})),
+	}
+	clipConn, err := grpc.NewClient(clipAddr, opts...)
 	if err != nil {
 		return fmt.Errorf("clip-service client: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // process is exiting
+	defer clipConn.Close() //nolint:errcheck // process is exiting
+	uploadConn, err := grpc.NewClient(uploadAddr, opts...)
+	if err != nil {
+		return fmt.Errorf("upload-service client: %w", err)
+	}
+	defer uploadConn.Close() //nolint:errcheck // process is exiting
 
 	a := &api.API{
-		Auth: authSvc, Clips: clipv1.NewClipServiceClient(conn), Ready: pool.Ping, Log: log, SecureCookie: secureCookie,
+		Auth: authSvc, Clips: clipv1.NewClipServiceClient(clipConn), Uploads: uploadv1.NewUploadServiceClient(uploadConn),
+		Ready: pool.Ping, Log: log, SecureCookie: secureCookie, MediaBaseURL: strings.TrimSuffix(mediaURL, "/"),
 	}
 	srv := &http.Server{
 		Addr: addr, Handler: a.Routes(),
